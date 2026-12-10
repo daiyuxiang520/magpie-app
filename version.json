@@ -1,0 +1,11 @@
+{
+  "versionCode": 29,
+  "versionName": "0.1.6036",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6036/magpie-app-0.1.6036.apk",
+  "sha256": "f0d5bd64f73e34426085a202779818596909fd78a084d6674536ba00b88923e8",
+  "size": 89944414,
+  "changelog": "更新源迁移到 GitHub：Pages 提供清单，Releases 提供安装包；自建服务器保留为备用源。内置 magpie 0.1.6064。",
+  "publishedAt": "2026-12-10T15:42:00Z",
+  "minSdk": 24,
+  "force": false
+}
