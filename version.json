@@ -1,11 +1,11 @@
 {
-  "versionCode": 29,
-  "versionName": "0.1.6036",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6036/magpie-app-0.1.6036.apk",
-  "sha256": "f0d5bd64f73e34426085a202779818596909fd78a084d6674536ba00b88923e8",
-  "size": 89944414,
-  "changelog": "更新源迁移到 GitHub：Pages 提供清单，Releases 提供安装包；自建服务器保留为备用源。内置 magpie 0.1.6064。",
-  "publishedAt": "2026-12-10T15:42:00Z",
+  "versionCode": 30,
+  "versionName": "0.1.6064",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6064/magpie-app-0.1.6064.apk",
+  "sha256": "eeba91d3ac9e592e83ae01f132ba236c67bb20d099f4eba39e229f59cb35be32",
+  "size": 89945318,
+  "changelog": "面板 key 修复：重置后自动重启网关，面板立即可用；App 版本号与内置网关同步（0.1.6064）；内置 magpie 0.1.6064。",
+  "publishedAt": "2026-12-10T16:12:00Z",
   "minSdk": 24,
   "force": false
 }
