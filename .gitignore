@@ -1,0 +1,33 @@
+# Gradle
+.gradle/
+.kotlin/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# 本机配置（含 SDK 路径与签名口令，绝不入库）
+local.properties
+keystore.properties
+
+# 签名材料
+*.jks
+*.keystore
+*.p12
+*.key
+*.p8
+*.crt
+keys/
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 运行时二进制（用 scripts/fetch-binaries.sh 拉取）
+app/src/main/jniLibs/**/*.so
+
+# 内部审计报告
+AUDIT.md

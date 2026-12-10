@@ -1,0 +1,505 @@
+package com.usemagpie.app.ui.settings
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings as SysSettings
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
+import com.usemagpie.app.core.GatewayService
+import com.usemagpie.app.core.KeepAlive
+import com.usemagpie.app.core.Settings
+import kotlinx.coroutines.launch
+
+private val Green = Color(0xFF2E7D32)
+private val Amber = Color(0xFFEF6C00)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var panelPort by remember(s.panelPort) { mutableStateOf(s.panelPort.toString()) }
+    var gwPort by remember(s.gatewayPort) { mutableStateOf(s.gatewayPort.toString()) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("设置", fontWeight = FontWeight.SemiBold) },
+                navigationIcon = {
+                    IconButton(onClick = { nav.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                    }
+                },
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Spacer(Modifier.height(2.dp))
+
+            // ── 端口 ──
+            SectionCard(icon = Icons.Default.SettingsEthernet, title = "端口") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CompactField(
+                        value = panelPort,
+                        onChange = { panelPort = it.filter { c -> c.isDigit() } },
+                        label = "面板", modifier = Modifier.weight(1f),
+                    )
+                    CompactField(
+                        value = gwPort,
+                        onChange = { gwPort = it.filter { c -> c.isDigit() } },
+                        label = "网关", modifier = Modifier.weight(1f),
+                    )
+                }
+                Button(
+                    onClick = {
+                        val pp = panelPort.toIntOrNull()
+                        val gp = gwPort.toIntOrNull()
+                        if (pp != null && gp != null && pp in 1024..65535 && gp in 1024..65535 && pp != gp) {
+                            vm.setPanelPort(pp); vm.setGatewayPort(gp)
+                            GatewayService.start(ctx)
+                            scope.launch { snackbar.showSnackbar("已保存，正在应用新端口") }
+                        } else {
+                            scope.launch { snackbar.showSnackbar("端口需 1024-65535 且不能相同") }
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().height(44.dp),
+                ) { Text("保存并重启网关") }
+            }
+
+            // ── 运行 ──
+            SectionCard(icon = Icons.Default.PlayCircleOutline, title = "运行") {
+                ToggleRow("开机自启", "设备重启后自动拉起网关", s.autoStart) { vm.setAutoStart(it) }
+                ToggleRow(
+                    "允许局域网访问", "同网段设备可用 http://手机IP:${s.panelPort} 打开面板",
+                    s.allowLan,
+                ) { vm.setAllowLan(it) }
+            }
+
+            // ── 访问密钥 ──
+            SectionCard(icon = Icons.Default.VpnKey, title = "访问密钥") {
+                KeyLine(
+                    name = "面板 key",
+                    value = s.webKey,
+                    onCopy = { copyTo(ctx, s.webKey); scope.launch { snackbar.showSnackbar("已复制面板 key") } },
+                    onReset = {
+                        val k = vm.regenWeb(); copyTo(ctx, k)
+                        scope.launch { snackbar.showSnackbar("已重置并复制新面板 key") }
+                    },
+                )
+                Text(
+                    "面板地址 http://127.0.0.1:${s.panelPort}/?k=<面板 key>",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // ── DSH Go 接入 ──
+            GatewayKeySection(vm, s.gatewayKey, s.gatewayPort, snackbar, scope)
+
+            // ── 版本 ──
+            VersionSection(vm, snackbar, scope)
+
+            // ── 网关二进制 ──
+            GatewayUpdateSection(vm, snackbar, scope)
+
+            // ── 后台保活 ──
+            KeepAliveSection(ctx)
+
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+/** 统一的分组卡片：图标 + 标题 + 内容。 */
+@Composable
+private fun SectionCard(
+    icon: ImageVector,
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(7.dp))
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun CompactField(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange,
+        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ToggleRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun KeyLine(name: String, value: String, onCopy: () -> Unit, onReset: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(mask(value), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
+            IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.ContentCopy, "复制", Modifier.size(18.dp))
+            }
+            TextButton(onClick = onReset) { Text("重置", style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+/** DSH Go 接入密钥。 */
+@Composable
+private fun GatewayKeySection(
+    vm: SettingsViewModel,
+    savedKey: String,
+    gatewayPort: Int,
+    snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val ctx = LocalContext.current
+    val keys by vm.keys.collectAsStateWithLifecycle()
+    val testing by vm.testing.collectAsStateWithLifecycle()
+    val result by vm.testResult.collectAsStateWithLifecycle()
+    var input by remember(savedKey) { mutableStateOf(savedKey) }
+
+    SectionCard(icon = Icons.Default.Key, title = "DSH Go 接入") {
+        Text(
+            "magpie 只认它自己开的密钥：面板 → 网关(Gateway) → 新建密钥，然后回来刷新。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (keys.isNotEmpty()) {
+            keys.forEach { k ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(k.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            Text(mask(k.secret), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                        }
+                        IconButton(onClick = {
+                            copyTo(ctx, k.secret); scope.launch { snackbar.showSnackbar("已复制 ${k.name}") }
+                        }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.ContentCopy, "复制", Modifier.size(16.dp)) }
+                        TextButton(onClick = { vm.setGatewayKey(k.secret); input = k.secret }) { Text("使用", style = MaterialTheme.typography.labelMedium) }
+                    }
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { vm.refreshKeys() }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                Text("刷新", style = MaterialTheme.typography.labelMedium)
+            }
+            OutlinedButton(onClick = { vm.useFirstKey(); vm.refreshKeys() }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                Text("填入第一条", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it },
+            label = { Text("网关密钥", style = MaterialTheme.typography.labelSmall) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    vm.setGatewayKey(input)
+                    scope.launch { snackbar.showSnackbar("已保存，重启网关后生效") }
+                },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text("保存", style = MaterialTheme.typography.labelMedium) }
+            OutlinedButton(
+                onClick = { vm.testKey(input.ifBlank { savedKey }) },
+                enabled = !testing,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text(if (testing) "测试中…" else "测试连接", style = MaterialTheme.typography.labelMedium) }
+        }
+        result?.let { r ->
+            Text(
+                if (r.ok) "✅ ${r.message}" else "❌ ${r.message}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (r.ok) Green else MaterialTheme.colorScheme.error,
+            )
+        }
+        Text(
+            "http://${com.usemagpie.app.core.GatewayKeys.localIPv4() ?: "<手机IP>"}:$gatewayPort/v1",
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** 版本更新（更新源固定内置）。 */
+@Composable
+private fun VersionSection(
+    vm: SettingsViewModel,
+    snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val update by vm.update.collectAsStateWithLifecycle()
+    val checking by vm.checking.collectAsStateWithLifecycle()
+
+    SectionCard(icon = Icons.Default.SystemUpdate, title = "版本") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "v${vm.installedName} (${vm.installedCode})",
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.weight(1f),
+            )
+            val u = update
+            val (txt, color) = when {
+                checking -> "检查中…" to MaterialTheme.colorScheme.onSurfaceVariant
+                u == null -> "未检查" to MaterialTheme.colorScheme.onSurfaceVariant
+                !u.ok -> "失败" to MaterialTheme.colorScheme.error
+                u.hasUpdate -> "有新版本" to MaterialTheme.colorScheme.primary
+                else -> "已最新" to Green
+            }
+            Text(txt, style = MaterialTheme.typography.labelSmall, color = color)
+        }
+        val u = update
+        if (u != null && u.ok && u.hasUpdate) {
+            Text(
+                "新版本 ${u.feed?.versionName ?: ""}，去首页点「立即更新」",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (u != null && !u.ok) {
+            Text("检查失败：${u.error ?: "未知"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
+        OutlinedButton(
+            onClick = { vm.checkNow() },
+            enabled = !checking,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (checking) "检查中…" else "检查更新", style = MaterialTheme.typography.labelMedium) }
+    }
+}
+
+/** 网关二进制单独更新。 */
+@Composable
+private fun GatewayUpdateSection(
+    vm: SettingsViewModel,
+    snackbar: SnackbarHostState,
+    scope: kotlinx.coroutines.CoroutineScope,
+) {
+    val ctx = LocalContext.current
+    val check by vm.gwCheck.collectAsStateWithLifecycle()
+    val checking by vm.gwChecking.collectAsStateWithLifecycle()
+    val progress by vm.gwProgress.collectAsStateWithLifecycle()
+    val error by vm.gwError.collectAsStateWithLifecycle()
+    val staged = remember(check) { com.usemagpie.app.core.GatewayUpdater.stagedVersion(ctx) }
+
+    SectionCard(icon = Icons.Default.Memory, title = "网关二进制") {
+        Text(
+            "只替换 magpie 程序本体，不重装 App。切换后自动重启网关，出问题可回退内置版本。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "当前 ${check?.current?.ifBlank { "—" } ?: "—"}",
+                    style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                )
+                val rel = check?.release
+                if (rel != null) {
+                    Text(
+                        "最新 ${rel.version}" + if (check?.hasUpdate == true) " · 可更新" else " · 已最新",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (check?.hasUpdate == true) MaterialTheme.colorScheme.primary else Green,
+                    )
+                }
+                if (staged.isNotBlank()) {
+                    Text("已下载 $staged", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+        val p = progress
+        if (p != null) {
+            Box(
+                Modifier.fillMaxWidth().height(5.dp)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(3.dp)),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(p.coerceIn(0, 100) / 100f).fillMaxHeight()
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
+                )
+            }
+            Text("下载中 $p%", style = MaterialTheme.typography.labelSmall)
+        }
+        error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { vm.checkGateway() },
+                enabled = !checking && p == null,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text(if (checking) "检查中…" else "检查", style = MaterialTheme.typography.labelMedium) }
+            Button(
+                onClick = { vm.updateGateway(); scope.launch { snackbar.showSnackbar("下载完成后自动重启网关") } },
+                enabled = check?.hasUpdate == true && p == null,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text(if (p != null) "下载中…" else "更新", style = MaterialTheme.typography.labelMedium) }
+        }
+        if (staged.isNotBlank()) {
+            TextButton(onClick = {
+                vm.revertGateway(); scope.launch { snackbar.showSnackbar("已回到内置网关") }
+            }) { Text("回退内置版本", style = MaterialTheme.typography.labelMedium) }
+        }
+    }
+}
+
+/** 后台保活状态。 */
+@Composable
+private fun KeepAliveSection(ctx: Context) {
+    var batteryOk by remember { mutableStateOf(KeepAlive.isIgnoringBattery(ctx)) }
+    var overlayOk by remember { mutableStateOf(KeepAlive.canDrawOverlay(ctx)) }
+
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                batteryOk = KeepAlive.isIgnoringBattery(ctx)
+                overlayOk = KeepAlive.canDrawOverlay(ctx)
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+
+    SectionCard(icon = Icons.Default.Shield, title = "后台保活") {
+        StatusLine("电池优化豁免", batteryOk) { KeepAlive.openAppDetails(ctx) }
+        StatusLine("常驻悬浮图层", overlayOk) {
+            if (overlayOk) KeepAlive.openAppDetails(ctx) else KeepAlive.openOverlaySettings(ctx)
+        }
+        Text(
+            "前台服务 + 10 秒看门狗 + 5 分钟闹钟 + JobScheduler 四层守护。缺任一项后台都可能被冻结。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { KeepAlive.openAutoStartSettings(ctx) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                Text("自启动白名单", style = MaterialTheme.typography.labelMedium)
+            }
+            OutlinedButton(onClick = { KeepAlive.openAppDetails(ctx) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                Text("应用详情", style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(label: String, ok: Boolean, onFix: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(7.dp).background(if (ok) Green else Amber, RoundedCornerShape(4.dp)),
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            "$label · ${if (ok) "已开启" else "未开启"}",
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        if (!ok) TextButton(onClick = onFix) { Text("去开启", style = MaterialTheme.typography.labelMedium) }
+    }
+}
+
+// ── 工具 ──
+
+private fun mask(k: String): String = when {
+    k.isBlank() -> "—"
+    k.length <= 8 -> "•".repeat(k.length)
+    k.length <= 20 -> k.take(4) + "•".repeat(k.length - 8) + k.takeLast(4)
+    else -> k.take(11) + "•".repeat(16) + k.takeLast(4)
+}
+
+private fun copyTo(ctx: Context, text: String) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("key", text))
+}
+

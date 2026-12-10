@@ -1,0 +1,115 @@
+package com.usemagpie.app.core
+
+import android.content.Context
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/** 解析 ~/.config/magpie/usage.jsonl 做用量统计。 */
+object Usage {
+
+    @Serializable
+    private data class Row(
+        val t: String = "",
+        val agent: String = "",
+        val provider: String = "",
+        val host: String = "",
+        val model: String = "",
+        @SerialName("in") val inTok: Long = 0,
+        @SerialName("out") val outTok: Long = 0,
+        @SerialName("cache_read") val cacheRead: Long = 0,
+        @SerialName("cache_write") val cacheWrite: Long = 0,
+        val ms: Long = 0,
+        val status: Int = 0,
+        val ep: String = "",
+        val kind: String = "",
+        val source: String = "",
+    )
+
+    data class ProviderAgg(val provider: String, val req: Long, val inTok: Long, val outTok: Long, val fail: Long)
+    data class ModelAgg(val model: String, val req: Long, val inTok: Long, val outTok: Long)
+    data class Summary(
+        val from: LocalDate,
+        val to: LocalDate,
+        val totalReq: Long,
+        val okReq: Long,
+        val failReq: Long,
+        val inTok: Long,
+        val outTok: Long,
+        val byProvider: List<ProviderAgg>,
+        val byModel: List<ModelAgg>,
+        val byDay: List<Pair<String, Long>>,
+    )
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private fun allRows(context: Context): List<Row> {
+        val f = GatewayManager.get(context).usageFile()
+        if (!f.exists()) return emptyList()
+        val out = ArrayList<Row>(1024)
+        f.bufferedReader().useLines { seq ->
+            seq.forEach { line ->
+                if (line.isBlank()) return@forEach
+                try { out.add(json.decodeFromString<Row>(line)) } catch (_: Exception) {}
+            }
+        }
+        return out
+    }
+
+    fun summarize(context: Context, days: Int): Summary {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val from = today.minusDays((days - 1).toLong())
+        val rows = allRows(context).filter {
+            try {
+                val d = Instant.parse(it.t).atZone(zone).toLocalDate()
+                !d.isBefore(from) && !d.isAfter(today)
+            } catch (_: Exception) { false }
+        }
+        var inTok = 0L; var outTok = 0L; var ok = 0L; var fail = 0L
+        val provMap = LinkedHashMap<String, LongArray>() // req,in,out,fail
+        val modelMap = LinkedHashMap<String, LongArray>() // req,in,out
+        val dayMap = LinkedHashMap<String, Long>()
+        val dayFmt = DateTimeFormatter.ofPattern("MM-dd")
+
+        for (r in rows) {
+            val isOk = r.status in 200..299
+            if (isOk) ok++ else fail++
+            inTok += r.inTok; outTok += r.outTok
+            val pv = provMap.getOrPut(r.provider.ifBlank { "?" }) { LongArray(4) }
+            pv[0]++; pv[1] += r.inTok; pv[2] += r.outTok; if (!isOk) pv[3]++
+            val mk = r.model.ifBlank { if (r.kind.isNotBlank()) "(${r.kind})" else "?" }
+            val mv = modelMap.getOrPut(mk) { LongArray(3) }
+            mv[0]++; mv[1] += r.inTok; mv[2] += r.outTok
+            try {
+                val d = Instant.parse(r.t).atZone(zone).toLocalDate().format(dayFmt)
+                dayMap[d] = (dayMap[d] ?: 0L) + 1L
+            } catch (_: Exception) {}
+        }
+
+        val byProvider = provMap.entries.sortedByDescending { it.value[0] }
+            .map { ProviderAgg(it.key, it.value[0], it.value[1], it.value[2], it.value[3]) }
+        val byModel = modelMap.entries.sortedByDescending { it.value[0] }
+            .map { ModelAgg(it.key, it.value[0], it.value[1], it.value[2]) }
+
+        val byDay = ArrayList<Pair<String, Long>>()
+        var d = from
+        while (!d.isAfter(today)) {
+            val key = d.format(dayFmt)
+            byDay.add(key to (dayMap[key] ?: 0L))
+            d = d.plusDays(1)
+        }
+
+        return Summary(from, today, rows.size.toLong(), ok, fail, inTok, outTok, byProvider, byModel, byDay)
+    }
+
+    fun fmtTokens(v: Long): String = when {
+        v >= 1_000_000 -> "%.2fM".format(v / 1_000_000.0)
+        v >= 1_000 -> "%.1fK".format(v / 1_000.0)
+        else -> v.toString()
+    }
+}

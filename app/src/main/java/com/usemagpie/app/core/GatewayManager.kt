@@ -1,0 +1,255 @@
+package com.usemagpie.app.core
+
+import android.content.Context
+import android.os.Build
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.BufferedReader
+import java.io.File
+import java.io.InputStreamReader
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.TimeZone
+
+/**
+ * 托管 magpie 原生网关进程。
+ * 启动方式沿用 WorkBuddy2API 的已验证做法：
+ *  1) 直接执行 nativeLibraryDir/libmagpie.so；
+ *  2) 若不可执行（SELinux/挂载限制），回退 /system/bin/linker64 <bin>。
+ * 环境：HOME=filesDir/gateway（magpie 在此落 .config/.cache），TMPDIR=cacheDir，TZ=系统时区。
+ */
+class GatewayManager private constructor(private val app: Context) {
+
+    private val settings = Settings.get(app)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _status = MutableStateFlow(GatewayStatus())
+    val status: StateFlow<GatewayStatus> = _status.asStateFlow()
+
+    private var process: Process? = null
+    private var readerJob: Job? = null
+    private var startAt = 0L
+
+    val workDir: File get() = File(app.filesDir, "gateway").apply { mkdirs() }
+
+    fun configDir(): File = File(workDir, ".config/magpie")
+    fun providersFile(): File = File(configDir(), "providers.json")
+    fun usageFile(): File = File(configDir(), "usage.jsonl")
+
+    @Synchronized
+    fun start(): Boolean {
+        if (isProcessAlive()) return true
+        val s = settings.state.value
+        val nativeDir = app.applicationInfo.nativeLibraryDir
+        // 优先用「网关更新」下载到 filesDir 的新版二进制，其次用 APK 内置的 libmagpie.so
+        val staged = GatewayUpdater.binFile(app)
+        val useStaged = staged.exists() && staged.length() > 1024 * 1024
+        val bin = if (useStaged) staged else File(nativeDir, "libmagpie.so")
+        if (!bin.exists()) {
+            _status.value = _status.value.copy(running = false, lastError = "缺少网关二进制")
+            LogBus.emit("[app] 未找到网关二进制: ${bin.absolutePath}")
+            return false
+        }
+        if (useStaged) LogBus.emit("[app] 使用已下载的网关 ${GatewayUpdater.stagedVersion(app)}")
+
+        val bindHost = if (s.allowLan) "0.0.0.0" else "127.0.0.1"
+        val args = listOf(
+            "web",
+            "--addr", "$bindHost:${s.panelPort}",
+            "--gateway",
+            "--no-open",
+        )
+
+        // 已实测：/data/data/<pkg>/files 下只要文件带 x 位就能直接 exec
+        // （ELF 的 PT_INTERP 会让内核自动走 linker64）。
+        // 不能用 "linker64 <bin> args"，那会让 magpie 把 bin 路径当成 agent 名。
+        if (useStaged) {
+            runCatching { bin.setExecutable(true, false) }
+        }
+        val pb: ProcessBuilder = if (bin.canExecute()) {
+            ProcessBuilder(listOf(bin.absolutePath) + args)
+        } else {
+            ProcessBuilder(listOf("/system/bin/linker64", bin.absolutePath) + args)
+        }
+        pb.directory(workDir)
+        pb.redirectErrorStream(true)
+        val env = pb.environment()
+        env["HOME"] = workDir.absolutePath
+        env["TMPDIR"] = app.cacheDir.absolutePath
+        env["TZ"] = TimeZone.getDefault().id
+        env["MAGPIE_WEB_KEY"] = s.webKey
+        // magpie 只认 caller-keys.json 里由面板创建的密钥；
+        // 这里仅在用户显式填过 key 时透传，绝不自行生成。
+        if (s.gatewayKey.isNotBlank()) env["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
+        env["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
+        // Android 10+ 禁止执行 app 数据目录里的文件（noexec），
+        // 而 nativeLibraryDir 是可执行的。magnet 自己下载的 bun 会被系统拒绝，
+        // 所以把 bun 作为 libmagpiebun.so 一起打包，并指给 MAGPIE_BUN。
+        val bun = File(nativeDir, "libmagpiebun.so")
+        if (bun.exists()) {
+            env["MAGPIE_BUN"] = bun.absolutePath
+            LogBus.emit("[app] 插件运行时 bun = ${bun.absolutePath}")
+        }
+        env["DISABLE_AUTOUPDATER"] = "1"
+
+        return try {
+            val p = pb.start()
+            process = p
+            startAt = System.currentTimeMillis()
+            _status.value = GatewayStatus(
+                running = true, pid = pidOf(p),
+                panelPort = s.panelPort, gatewayPort = s.gatewayPort, uptimeMs = 0,
+            )
+            LogBus.emit("[app] 网关已启动 pid=${pidOf(p)} 面板=${bindHost}:${s.panelPort} 网关=${bindHost}:${s.gatewayPort}")
+            readerJob?.cancel()
+            readerJob = scope.launch { pumpOutput(p) }
+            scope.launch { watchExit(p) }
+            if (useStaged) {
+                // 新二进制若 6 秒内端口没起来，判定不可用并回退到内置版本
+                scope.launch {
+                    var ok = false
+                    for (i in 1..15) {
+                        delay(1000)
+                        if (!p.isAlive) break                       // 进程已退出，直接判失败
+                        if (probePanel(500) || probeGateway(500)) { ok = true; break }
+                    }
+                    if (!ok) {
+                        LogBus.emit("[app] 下载的网关未能启动，回退到内置版本")
+                        stop()
+                        GatewayUpdater.revert(app)
+                        delay(800)
+                        start()
+                    }
+                }
+            }
+            true
+        } catch (e: Exception) {
+            _status.value = GatewayStatus(running = false, lastError = e.message)
+            LogBus.emit("[app] 启动失败: ${e.message}")
+            if (useStaged) {
+                // e.g. SELinux 拦 files 下 exec：自动回退内置版本
+                LogBus.emit("[app] 回退到 APK 内置网关")
+                GatewayUpdater.revert(app)
+                process = null
+                try {
+                    val bin2 = File(nativeDir, "libmagpie.so")
+                    val pb2 = ProcessBuilder(listOf(bin2.absolutePath) + args)
+                    pb2.directory(workDir); pb2.redirectErrorStream(true)
+                    val env2 = pb2.environment()
+                    env2["HOME"] = workDir.absolutePath
+                    env2["TMPDIR"] = app.cacheDir.absolutePath
+                    env2["TZ"] = TimeZone.getDefault().id
+                    env2["MAGPIE_WEB_KEY"] = s.webKey
+                    if (s.gatewayKey.isNotBlank()) env2["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
+                    env2["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
+                    val bun = File(nativeDir, "libmagpiebun.so")
+                    if (bun.exists()) env2["MAGPIE_BUN"] = bun.absolutePath
+                    env2["DISABLE_AUTOUPDATER"] = "1"
+                    val p2 = pb2.start()
+                    process = p2
+                    startAt = System.currentTimeMillis()
+                    _status.value = GatewayStatus(running = true, pid = pidOf(p2),
+                        panelPort = s.panelPort, gatewayPort = s.gatewayPort, uptimeMs = 0)
+                    readerJob?.cancel()
+                    readerJob = scope.launch { pumpOutput(p2) }
+                    scope.launch { watchExit(p2) }
+                    LogBus.emit("[app] 已回退启动 pid=${pidOf(p2)}")
+                    return true
+                } catch (e2: Exception) {
+                    LogBus.emit("[app] 回退仍失败: ${e2.message}")
+                    return false
+                }
+            }
+            false
+        }
+    }
+
+    private suspend fun pumpOutput(p: Process) {
+        try {
+            BufferedReader(InputStreamReader(p.inputStream)).use { br ->
+                while (true) {
+                    val line = br.readLine() ?: break
+                    LogBus.emit(line)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun watchExit(p: Process) {
+        val code = try { p.waitFor() } catch (e: Exception) { -1 }
+        if (process === p) {
+            _status.value = _status.value.copy(running = false, pid = -1, lastError = "进程退出 code=$code")
+            LogBus.emit("[app] 网关进程退出 code=$code")
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        val p = process ?: return
+        LogBus.emit("[app] 正在停止网关 (SIGTERM)")
+        try { p.destroy() } catch (_: Exception) {}
+        scope.launch {
+            delay(8000)
+            if (p.isAlive) { try { p.destroyForcibly() } catch (_: Exception) {} }
+        }
+        process = null
+        readerJob?.cancel()
+        _status.value = _status.value.copy(running = false, pid = -1)
+    }
+
+    @Synchronized
+    fun restart(): Boolean { stop(); Thread.sleep(600); return start() }
+
+    fun isProcessAlive(): Boolean = process?.isAlive == true
+
+    /** 探测面板端口是否已接受连接（真·健康检查）。 */
+    fun probePanel(timeoutMs: Int = 1200): Boolean {
+        val port = settings.state.value.panelPort
+        return try {
+            Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), timeoutMs) }
+            true
+        } catch (_: Exception) { false }
+    }
+
+    fun probeGateway(timeoutMs: Int = 1200): Boolean {
+        val port = settings.state.value.gatewayPort
+        return try {
+            Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), timeoutMs) }
+            true
+        } catch (_: Exception) { false }
+    }
+
+    fun refreshUptime() {
+        if (isProcessAlive() && startAt > 0) {
+            _status.value = _status.value.copy(uptimeMs = System.currentTimeMillis() - startAt)
+        }
+    }
+
+    fun installInfo(): String {
+        val dir = app.applicationInfo.nativeLibraryDir
+        return "ABI=${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"} nativeLib=$dir sdk=${Build.VERSION.SDK_INT}"
+    }
+
+
+    /** Process.pid() 是 API26+，minSdk24 用反射兜底。 */
+    private fun pidOf(p: Process): Long = try {
+        val m = Process::class.java.getMethod("pid")
+        (m.invoke(p) as Long)
+    } catch (_: Exception) { -1L }
+
+    companion object {
+        @Volatile private var INSTANCE: GatewayManager? = null
+        fun get(context: Context): GatewayManager =
+            INSTANCE ?: synchronized(this) {
+                INSTANCE ?: GatewayManager(context.applicationContext).also { INSTANCE = it }
+            }
+    }
+}
