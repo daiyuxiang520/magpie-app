@@ -53,19 +53,23 @@ object GatewayUpdater {
         File(binDir(ctx), "version.txt").takeIf { it.exists() }?.readText()?.trim().orEmpty()
     } catch (_: Exception) { "" }
 
-    private fun manifestUrl(ctx: Context): String {
-        val feed = Settings.get(ctx).state.value.feedUrl
+    private fun manifestUrls(ctx: Context): List<String> {
+        val feeds = listOf(
+            Settings.get(ctx).state.value.feedUrl,
+            UpdateChecker.FALLBACK_FEED,
+        ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
         // feed 形如 .../magpie-app/version.json → 同级 gw/gw.json
-        val base = feed.substringBeforeLast('/', "")
-        return if (base.isBlank()) "" else "$base/gw/gw.json"
+        return feeds.mapNotNull { f ->
+            val base = f.substringBeforeLast('/', "")
+            if (base.isBlank()) null else "$base/gw/gw.json"
+        }.distinct()
     }
 
     fun check(ctx: Context, timeoutMs: Int = 12000): CheckResult {
         val cur = stagedVersion(ctx).ifBlank { currentVersion(ctx) }
 
-        // 1) 自有服务器清单（快）
-        val mu = manifestUrl(ctx)
-        if (mu.isNotBlank()) {
+        // 1) 依次尝试主源 / 备用源的 gw.json
+        for (mu in manifestUrls(ctx)) {
             var c: HttpURLConnection? = null
             try {
                 c = (URL(mu).openConnection() as HttpURLConnection).apply {

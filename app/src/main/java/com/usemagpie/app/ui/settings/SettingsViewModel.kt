@@ -111,7 +111,12 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setGatewayPort(p: Int) = settings.setGatewayPort(p)
     fun setAutoStart(b: Boolean) = settings.setAutoStart(b)
     fun setAllowLan(b: Boolean) = settings.setAllowLan(b)
-    fun regenWeb() = settings.regenerateWebKey()
+    /** 重置面板 key 后必须重启网关，否则运行中的 magpie 仍认旧 key，面板会拒绝登录。 */
+    fun regenWeb(): String {
+        val k = settings.regenerateWebKey()
+        GatewayManager.get(getApplication()).restart()
+        return k
+    }
     fun panelUrl(): String = settings.panelUrl
     fun setGatewayKey(k: String) = settings.setGatewayKey(k)
 

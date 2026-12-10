@@ -25,11 +25,14 @@ android {
         applicationId = "com.usemagpie.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 28
-        versionName = "0.1.6035"
+        // versionName 跟随内置网关二进制（jniLibs 里的 libmagpie.so），改二进制即自动同步
+        versionName = findGatewayVersion()
+        versionCode = 30
         ndk { abiFilters += "arm64-v8a" }
         // 更新源由构建方注入（local.properties: magpie.feedUrl），开源版默认为空
         buildConfigField("String", "FEED_URL", "\"" + (prop("magpie.feedUrl") ?: "") + "\"")
+        // 备用更新源：主源不可达时自动回落
+        buildConfigField("String", "FALLBACK_FEED_URL", "\"" + (prop("magpie.fallbackFeedUrl") ?: "") + "\"")
         // 仅本机自建 HTTP 服务时才需要开启明文流量
         manifestPlaceholders["allowCleartext"] = prop("magpie.allowCleartext") ?: "false"
     }
@@ -67,6 +70,25 @@ android {
         jniLibs { useLegacyPackaging = true }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
+}
+
+
+/**
+ * 从内置的 libmagpie.so 中提取 magpie 版本号（形如 0.1.6064）。
+ * 二进制里还嵌着依赖库的版本串，取出现次数最多的那个即为网关自身版本。
+ * 找不到时回落到 "-dev"，避免构建失败。
+ */
+fun findGatewayVersion(): String {
+    val so = file("src/main/jniLibs/arm64-v8a/libmagpie.so")
+    if (!so.exists()) return "0.0.0-dev"
+    val bytes = so.readBytes()
+    val text = String(bytes, Charsets.ISO_8859_1)
+    val re = Regex("""0\.1\.\d{4}""")
+    return re.findAll(text)
+        .groupingBy { it.value }
+        .eachCount()
+        .maxByOrNull { it.value }
+        ?.key ?: "0.0.0-dev"
 }
 
 dependencies {

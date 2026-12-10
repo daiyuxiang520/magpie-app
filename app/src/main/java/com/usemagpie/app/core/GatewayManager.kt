@@ -37,6 +37,9 @@ class GatewayManager private constructor(private val app: Context) {
     private var readerJob: Job? = null
     private var startAt = 0L
 
+    /** 当前进程启动时使用的面板 key；与设置里的 key 不一致说明需要重启。 */
+    @Volatile private var launchedWebKey: String = ""
+
     val workDir: File get() = File(app.filesDir, "gateway").apply { mkdirs() }
 
     fun configDir(): File = File(workDir, ".config/magpie")
@@ -85,6 +88,7 @@ class GatewayManager private constructor(private val app: Context) {
         env["TMPDIR"] = app.cacheDir.absolutePath
         env["TZ"] = TimeZone.getDefault().id
         env["MAGPIE_WEB_KEY"] = s.webKey
+        launchedWebKey = s.webKey
         // magpie 只认 caller-keys.json 里由面板创建的密钥；
         // 这里仅在用户显式填过 key 时透传，绝不自行生成。
         if (s.gatewayKey.isNotBlank()) env["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
@@ -147,6 +151,7 @@ class GatewayManager private constructor(private val app: Context) {
                     env2["TMPDIR"] = app.cacheDir.absolutePath
                     env2["TZ"] = TimeZone.getDefault().id
                     env2["MAGPIE_WEB_KEY"] = s.webKey
+                    launchedWebKey = s.webKey
                     if (s.gatewayKey.isNotBlank()) env2["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
                     env2["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
                     val bun = File(nativeDir, "libmagpiebun.so")
@@ -209,6 +214,18 @@ class GatewayManager private constructor(private val app: Context) {
     fun restart(): Boolean { stop(); Thread.sleep(600); return start() }
 
     fun isProcessAlive(): Boolean = process?.isAlive == true
+
+    /** 进程活着但用的还是旧面板 key（例如刚重置过），需要重启才能让新 key 生效。 */
+    fun webKeyChanged(): Boolean =
+        isProcessAlive() && launchedWebKey != settings.state.value.webKey
+
+    /** 若 key 已变更则自动重启，返回是否发生了重启。 */
+    fun ensureWebKeyApplied(): Boolean {
+        if (!webKeyChanged()) return false
+        LogBus.emit("[app] 面板 key 已变更，重启网关使其生效")
+        restart()
+        return true
+    }
 
     /** 探测面板端口是否已接受连接（真·健康检查）。 */
     fun probePanel(timeoutMs: Int = 1200): Boolean {

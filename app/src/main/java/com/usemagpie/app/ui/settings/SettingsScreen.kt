@@ -127,6 +127,19 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Text(
+                    "当前 key 末四位 ${s.webKey.takeLast(4)} · 重置后会自动重启网关",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilledTonalButton(
+                    onClick = {
+                        copyTo(ctx, "http://127.0.0.1:${s.panelPort}/?k=${s.webKey}")
+                        scope.launch { snackbar.showSnackbar("已复制带 key 的面板地址") }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("复制面板地址（含 key）", style = MaterialTheme.typography.labelMedium) }
             }
 
             // ── DSH Go 接入 ──

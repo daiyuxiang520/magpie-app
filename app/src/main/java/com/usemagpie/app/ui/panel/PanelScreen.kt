@@ -80,11 +80,18 @@ fun PanelScreen(nav: NavController) {
                     webChromeClient = object : WebChromeClient() {
                         override fun onProgressChanged(v: WebView?, newProgress: Int) { progress = newProgress }
                     }
+                    // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
+                    com.usemagpie.app.core.GatewayManager.get(c).ensureWebKeyApplied()
                     loadUrl(settings.panelUrl)
                     webView = this
                 }
             },
         )
+    }
+    // 面板 key 变化后自动重载，避免 WebView 停在旧 key 的登录页
+    val currentKey = settings.state.collectAsState().value.webKey
+    LaunchedEffect(currentKey) {
+        webView?.loadUrl(settings.panelUrl)
     }
     DisposableEffect(Unit) { onDispose { webView?.destroy() } }
 }

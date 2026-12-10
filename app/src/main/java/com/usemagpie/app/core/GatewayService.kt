@@ -42,6 +42,9 @@ class GatewayService : Service() {
                     LogBus.emit("[app] 看门狗：网关进程已退出，正在重启")
                     val ok = gm.start()
                     updateNotification(ok)
+                } else if (gm.webKeyChanged()) {
+                    // 面板 key 被重置过：进程还活着但认的是旧 key，重启使新 key 生效
+                    gm.ensureWebKeyApplied()
                 } else {
                     gm.refreshUptime()
                 }
