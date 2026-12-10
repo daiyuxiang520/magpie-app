@@ -1,11 +1,11 @@
 {
-  "versionCode": 30,
+  "versionCode": 34,
   "versionName": "0.1.6064",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6064/magpie-app-0.1.6064.apk",
-  "sha256": "eeba91d3ac9e592e83ae01f132ba236c67bb20d099f4eba39e229f59cb35be32",
-  "size": 89945318,
-  "changelog": "面板 key 修复：重置后自动重启网关，面板立即可用；App 版本号与内置网关同步（0.1.6064）；内置 magpie 0.1.6064。",
-  "publishedAt": "2026-12-10T16:12:00Z",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6064.34/magpie-app-0.1.6064.apk",
+  "sha256": "cef2a5adeffe9a54ff87f7972c18a1f671c7847bbc78acc95cf5c4382ecc6513",
+  "size": 89948650,
+  "changelog": "供应商列表修复：合并 plugin-auth 的 OAuth 供应商，显示「已登录 · 账号 N」；面板 key 重置后自动重启网关；版本号与内置网关同步（0.1.6064）。",
+  "publishedAt": "2026-12-11T00:36:00Z",
   "minSdk": 24,
   "force": false
 }
