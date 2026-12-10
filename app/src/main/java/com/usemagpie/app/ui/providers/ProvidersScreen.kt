@@ -1,6 +1,8 @@
 package com.usemagpie.app.ui.providers
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -59,12 +61,26 @@ fun ProvidersScreen(nav: NavController, vm: ProvidersViewModel = viewModel()) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(p.name, fontWeight = FontWeight.SemiBold)
-                                    Text("${p.id} · ${p.chat ?: p.anthropic ?: p.responses ?: ""}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                    Text(p.id, style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text("key ${Providers.maskedKey(p.key)}", style = MaterialTheme.typography.bodySmall)
+                                    if (p.loggedIn) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(7.dp).background(
+                                                MaterialTheme.colorScheme.primary, RoundedCornerShape(4.dp)))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("已登录 · 账号 ${p.accounts}", style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    } else if (!p.key.isNullOrBlank()) {
+                                        Text("key ${Providers.maskedKey(p.key)}", style = MaterialTheme.typography.bodySmall)
+                                    } else {
+                                        Text("未登录", style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error)
+                                    }
                                 }
-                                IconButton(onClick = { deleteTarget = p }) { Icon(Icons.Default.Delete, "删除") }
+                                if (!p.loggedIn) {
+                                    IconButton(onClick = { deleteTarget = p }) { Icon(Icons.Default.Delete, "删除") }
+                                }
                             }
                         }
                     }

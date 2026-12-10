@@ -27,7 +27,7 @@ android {
         targetSdk = 34
         // versionName 跟随内置网关二进制（jniLibs 里的 libmagpie.so），改二进制即自动同步
         versionName = findGatewayVersion()
-        versionCode = 30
+        versionCode = 34
         ndk { abiFilters += "arm64-v8a" }
         // 更新源由构建方注入（local.properties: magpie.feedUrl），开源版默认为空
         buildConfigField("String", "FEED_URL", "\"" + (prop("magpie.feedUrl") ?: "") + "\"")
