@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *     折叠态两行，展开态（BigTextStyle）带面板/网关地址、运行时长、模型 TOP3；
  *  3) 一键操作：面板 / 停止 / 重启 / 日志 四个 action，全部走 PendingIntent + FLAG_IMMUTABLE，
  *     不做 broadcast 中转（Android 12 起禁止通知 trampoline）。
+ *     「面板」「日志」都是 Activity PendingIntent，带 `page` extra 让 MainActivity 直接落到对应页。
  *
  * 通知刷新策略（避免频繁 notify 唤醒系统）：
  *  - 看门狗 30s 一轮，每轮在 IO 线程探测端口 + 增量读 usage.jsonl；
@@ -83,10 +84,6 @@ class GatewayService : Service() {
     private var flushScheduled = false
     private var notifBlockedLogged = false
     private var lastWakeRenewAt = 0L
-    /** 是否已经进过前台（startForeground 成功过）。 */
-    private var foregroundStarted = false
-    /** 本次服务实例只是被「日志」action 拉起来弹快照，退出时不要兜底重启、也不要撤通知。 */
-    private var logOnlyStart = false
 
     private val flushRunnable = Runnable {
         flushScheduled = false
@@ -129,19 +126,6 @@ class GatewayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-
-        // 「日志」action：不跳页（MainActivity 目前不处理 intent extra），
-        // 直接把最近若干行网关输出摊到一条可滑掉的通知里，点了就地能看。
-        if (action == ACTION_LOG) {
-            showLogNotification()
-            // 服务本来没在跑（正常情况点不到这个按钮）：弹完快照就撤，别顺手把网关拉起来，
-            // 也留着这条通知给用户看。
-            if (!foregroundStarted) {
-                logOnlyStart = true
-                stopSelf(startId)
-            }
-            return START_STICKY
-        }
 
         // 进前台通知前先摆到「启动中」，避免上一轮残留的「异常」文案先闪一下
         if (action != ACTION_STOP) {
@@ -213,11 +197,6 @@ class GatewayService : Service() {
         ioScope.cancel()
         removeOverlay()
         releaseWake()
-        if (logOnlyStart) {
-            // 只是弹了日志快照：不撤通知、不排兜底重启
-            super.onDestroy()
-            return
-        }
         if (!userStopped) {
             // 被系统回收：不主动 stop 子进程前先记录，交给外部兜底重启
             LogBus.emit("[app] 前台服务被销毁，等待兜底重启")
@@ -385,11 +364,11 @@ class GatewayService : Service() {
             .setLocalOnly(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(activityPi(PI_OPEN))
-            .addAction(0, "面板", activityPi(PI_PANEL))
+            .setContentIntent(activityPi(PI_OPEN, MainActivity.PAGE_PANEL))
+            .addAction(0, "面板", activityPi(PI_PANEL, MainActivity.PAGE_PANEL))
             .addAction(0, "停止", servicePi(PI_STOP, ACTION_STOP))
             .addAction(0, "重启", servicePi(PI_RESTART, ACTION_RESTART))
-            .addAction(0, "日志", servicePi(PI_LOG, ACTION_LOG))
+            .addAction(0, "日志", activityPi(PI_LOG, MainActivity.PAGE_LOG))
             .build()
 
     /** 内容没变不推；两次推送至少间隔 [NOTIFY_GAP_MS]。 */
@@ -441,41 +420,19 @@ class GatewayService : Service() {
         } else {
             startForeground(NOTIF_ID, note)
         }
-        foregroundStarted = true
     }
 
     /**
-     * 「日志」action：把最近 [LOG_TAIL_LINES] 行网关输出摊进一条可滑掉的通知。
-     * 不依赖任何 UI 改动，也不需要 MainActivity 处理 intent。
+     * 指向 MainActivity 的 PendingIntent。
+     * [page] 非空时带 `page` extra（log / panel / home），MainActivity 在 onCreate/onNewIntent 里消费；
+     * 传 null 就是默认进首页。
+     * FLAG_ACTIVITY_SINGLE_TOP：Activity 已存在时不重建，走 onNewIntent，导航由 Compose 完成。
+     * FLAG_IMMUTABLE：Android 12+ 强制要求，且不经过 broadcast 中转（无 trampoline 问题）。
      */
-    private fun showLogNotification() {
-        val all = LogBus.snapshot()
-        val tail = if (all.size > LOG_TAIL_LINES) all.takeLast(LOG_TAIL_LINES) else all
-        val text = if (tail.isEmpty()) "暂无日志输出" else tail.joinToString("\n")
-        val note = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("magpie 日志 · 最近 ${tail.size} 行")
-            .setContentText(if (tail.isEmpty()) "暂无日志输出" else tail.last())
-            .setSubText("网关输出快照，可滑掉")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
-            .setShowWhen(false)
-            .setSilent(true)
-            .setColor(0xFF4A80C0.toInt())
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(activityPi(PI_OPEN))
-            .build()
-        try {
-            getSystemService(NotificationManager::class.java).notify(LOG_NOTIF_ID, note)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun activityPi(code: Int): PendingIntent {
+    private fun activityPi(code: Int, page: String? = null): PendingIntent {
         val i = Intent(this, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (page != null) putExtra(MainActivity.EXTRA_PAGE, page)
         }
         return PendingIntent.getActivity(
             this, code, i,
@@ -615,7 +572,10 @@ class GatewayService : Service() {
         }
     }
 
-    /** 服务结束时把两条通知都撤掉，避免留下「运行中」的僵尸通知。 */
+    /**
+     * 服务结束时把通知撤掉，避免留下「运行中」的僵尸通知。
+     * LOG_NOTIF_ID 是上一版「日志快照」通知的 id，现在不再发布，只在这里顺手清掉升级残留。
+     */
     private fun cancelNotifications() {
         try {
             getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
@@ -626,12 +586,10 @@ class GatewayService : Service() {
     companion object {
         const val CHANNEL_ID = "magpie_gateway"
         const val NOTIF_ID = 1001
+        /** 旧版「日志快照」通知 id：不再发布，仅在 cancelNotifications 里清理残留。 */
         const val LOG_NOTIF_ID = 1002
         const val ACTION_STOP = "com.usemagpie.app.STOP_GATEWAY"
         const val ACTION_RESTART = "com.usemagpie.app.RESTART_GATEWAY"
-
-        /** 「日志」action：由本服务自己消费，弹出日志快照通知。 */
-        const val ACTION_LOG = "com.usemagpie.app.SHOW_LOG"
 
         /** 看门狗周期：30s（原 10s）。状态与通知最迟 30s 后反映。 */
         private const val WATCHDOG_MS = 30_000L
@@ -650,9 +608,6 @@ class GatewayService : Service() {
 
         /** 省电档：有活动时续期的最小间隔（tick 30s，续期不必每轮都做）。 */
         private const val WAKE_RENEW_MS = 2 * 60_000L
-
-        /** 「日志」action 摊出来的行数。 */
-        private const val LOG_TAIL_LINES = 14
 
         private const val PI_OPEN = 0
         private const val PI_STOP = 1
