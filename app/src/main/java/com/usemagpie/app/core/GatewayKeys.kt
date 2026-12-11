@@ -1,6 +1,7 @@
 package com.usemagpie.app.core
 
 import android.content.Context
+import android.os.SystemClock
 import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
@@ -135,13 +136,33 @@ object GatewayKeys {
         }
     }
 
-    /** 本机对局域网可见的 IPv4（给「其他设备接入」提示用）。 */
-    fun localIPv4(): String? = try {
-        NetworkInterface.getNetworkInterfaces().toList()
-            .filter { it.isUp && !it.isLoopback }
-            .flatMap { it.inetAddresses.toList() }
-            .filterIsInstance<Inet4Address>()
-            .firstOrNull { !it.isLoopbackAddress }
-            ?.hostAddress
-    } catch (_: Exception) { null }
+    /**
+     * 本机对局域网可见的 IPv4（给「其他设备接入」提示用）。
+     *
+     * 枚举全部网卡 + 解析地址不算便宜，而首页每 2.5 秒就要一次，IP 却几乎不变
+     * （换 Wi-Fi 才会变）。这里加 10 秒缓存，既不会显示陈旧地址太久，
+     * 又把枚举频率从每分钟 24 次降到 6 次。
+     */
+    fun localIPv4(): String? {
+        val now = SystemClock.elapsedRealtime()
+        val cached = ipv4Cache
+        if (cached != null && now - cached.at < IPV4_TTL_MS) return cached.value
+        val v = try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback }
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress }
+                ?.hostAddress
+        } catch (_: Exception) { null }
+        ipv4Cache = IpCache(v, now)
+        return v
+    }
+
+    private class IpCache(val value: String?, val at: Long)
+
+    @Volatile
+    private var ipv4Cache: IpCache? = null
+
+    private const val IPV4_TTL_MS = 10_000L
 }

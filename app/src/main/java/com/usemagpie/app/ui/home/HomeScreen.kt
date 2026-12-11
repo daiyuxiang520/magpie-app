@@ -75,7 +75,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(Gap),
         ) {
             Spacer(Modifier.height(4.dp))
-            StatusCard(ui, nav)
+            StatusCard(ui, nav, onRetry = { vm.restart() })
             ControlRow(ui, vm)
             UpdateCard(ui = ui, vm = vm)
             GatewayKeyCard(ui)
@@ -92,7 +92,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
  * 首屏未拿到快照（loaded=false）时显示「正在读取」，而不是先闪一下「网关已停止」。
  */
 @Composable
-private fun StatusCard(ui: HomeUi, nav: NavController) {
+private fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}) {
     val running = ui.status.running
     val firstLoad = !ui.loaded
     val accent = when {
@@ -159,53 +159,33 @@ private fun StatusCard(ui: HomeUi, nav: NavController) {
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
-                        when {
-                            firstLoad -> "首次探测端口，约 1 秒"
-                            running -> "已运行 ${fmtUptime(ui.status.uptimeMs)}"
-                            else -> "点下方「启动」拉起网关"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (ui.status.pid > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "PID ${ui.status.pid}",
-                            style = MaterialTheme.typography.labelSmall,
+                            when {
+                                firstLoad -> "首次探测端口，约 1 秒"
+                                running -> "已运行 ${fmtUptime(ui.status.uptimeMs)}"
+                                else -> "点下方「启动」拉起网关"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        // 探活点：面板/网关各一个，绿=通 灰=不通。比原来两个端口数字更省地方，
+                        // 端口号本身在「面板」「网关」入口和设置页都能看到，不必占首页。
+                        if (running && ui.loaded) {
+                            Spacer(Modifier.width(8.dp))
+                            ProbeDot("面板", ui.panelReachable)
+                            Spacer(Modifier.width(6.dp))
+                            ProbeDot("网关", ui.gatewayReachable)
+                        }
                     }
                 }
             }
 
-            // 2×2 指标：第一行端口（带探活点），第二行运行时长与今日请求。
+            // 只留两格：今日请求、失败数（失败可点进明细）。
+            // 原来 2×2 四格里「运行时长」和上面的「已运行 X」完全重复，两个端口号也不常看。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatTile(
-                    label = "面板", value = ui.status.panelPort.toString(),
-                    ok = if (ui.loaded) ui.panelReachable else null,
-                    modifier = Modifier.weight(1f),
-                )
-                StatTile(
-                    label = "网关", value = ui.status.gatewayPort.toString(),
-                    ok = if (ui.loaded) ui.gatewayReachable else null,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatTile(
-                    label = "运行时长",
-                    value = if (ui.loaded) fmtUptimeShort(ui.status.uptimeMs) else "—",
-                    ok = null,
-                    modifier = Modifier.weight(1f),
-                )
                 StatTile(
                     label = "今日请求",
                     value = when {
@@ -215,35 +195,86 @@ private fun StatusCard(ui: HomeUi, nav: NavController) {
                     },
                     ok = null,
                     modifier = Modifier.weight(1f),
-                    hint = if (ui.loaded && ui.todayFail > 0) "失败 ${ui.todayFail}" else "",
-                    // 「失败 N」可点：进失败明细页。hint 为空时这段文字不渲染，也就点不到。
+                )
+                StatTile(
+                    label = "失败",
+                    value = when {
+                        !ui.loaded || ui.todayReq < 0 -> "—"
+                        else -> ui.todayFail.toString()
+                    },
+                    ok = null,
+                    modifier = Modifier.weight(1f),
+                    danger = ui.loaded && ui.todayFail > 0,
                     onHintClick = { nav.navigate("failures") },
+                    hint = if (ui.loaded && ui.todayFail > 0) "查看明细" else "",
                 )
             }
 
             ui.status.lastError?.let { err ->
                 Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.errorContainer) {
-                    Row(
-                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(
-                            Icons.Default.ErrorOutline, null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            err,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                Icons.Default.ErrorOutline, null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                err,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        // 出错时给下一步动作：只显示一行红字用户不知道该干什么。
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(
+                                onClick = onRetry,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Text("重启网关", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                onClick = { nav.navigate("log") },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Text("查看日志", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                onClick = { nav.navigate("settings") },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Text("检查设置", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** 探活小点：绿=通、橙=不通，配 2 字标签。比原来的端口数字省地方，端口号在设置页能看。 */
+@Composable
+private fun ProbeDot(label: String, ok: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(5.dp).clip(CircleShape)
+                .background(if (ok) MagpieStatus.success else MagpieStatus.warning),
+        )
+        Spacer(Modifier.width(3.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }
 
@@ -255,6 +286,7 @@ private fun StatTile(
     modifier: Modifier = Modifier,
     hint: String = "",
     onHintClick: (() -> Unit)? = null,
+    danger: Boolean = false,
 ) {
     Surface(
         modifier = modifier,
@@ -283,6 +315,7 @@ private fun StatTile(
                     value,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),

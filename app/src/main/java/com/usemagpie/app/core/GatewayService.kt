@@ -362,60 +362,39 @@ class GatewayService : Service() {
 
         val req = snap?.req ?: 0L
         val fail = snap?.fail ?: 0L
-        val rate = if (req > 0 && fail > 0) String.format(Locale.US, "%.1f", fail * 100.0 / req) else null
 
-        // 折叠态只有「标题 + 一行文字」，这行必须留给用户最关心的东西：
-        // 状态在标题里，正文放「今日次数 + 失败数」；有失败时 token 让位（展开态还有）。
+        // 折叠态只有「标题 + 一行」，这行只放用户最关心的：今日次数，有失败才带失败数。
+        // 原来无失败时这里塞 in/out token，数字一长就挤爆，token 移到展开态。
         val body = when (phase) {
-            Phase.RUNNING -> if (fail > 0) {
-                "今日 $req 次 · 失败 $fail"
-            } else {
-                "今日 $req 次 · in ${RequestStats.fmtTok(snap?.inTok ?: 0)} / out ${RequestStats.fmtTok(snap?.outTok ?: 0)}"
-            }
-            Phase.STARTING -> "正在启动 · $panelAddr"
-            Phase.ERROR -> "已中断：${shorten(phaseReason ?: st.lastError ?: "未知原因", 42)}"
+            Phase.RUNNING -> if (fail > 0) "今日 $req 次 · 失败 $fail" else "今日 $req 次"
+            Phase.STARTING -> "正在启动"
+            Phase.ERROR -> "已中断：${shorten(phaseReason ?: st.lastError ?: "未知原因", 32)}"
             Phase.STOPPED -> "已停止"
         }
 
-        // 副标题放最近一次请求（模型名缩到 14 字符，耗时格式化）或地址+运行时长
-        val sub = when {
-            phase == Phase.RUNNING && last != null ->
-                "${shorten(last.model, 14)} · ${RequestStats.fmtMs(last.ms)} · ${last.status}"
-            phase == Phase.STARTING -> "进程拉起中，通常 3~8 秒"
-            else -> "$panelAddr · 已运行 ${RequestStats.fmtDur(uptimeMs)}"
-        }
+        // 副标题只留运行时长。原来放「模型 · 耗时 · 状态码」，每个字段都只有几秒时效，
+        // 放在常驻通知上既占地方又没参考价值。
+        val sub = if (phase == Phase.RUNNING) "已运行 ${RequestStats.fmtDur(uptimeMs)}" else ""
 
-        val sb = StringBuilder(256)
-        sb.append("状态：").append(phaseLabel())
-        if (st.pid > 0) sb.append("（pid ").append(st.pid).append("）")
-        sb.append('\n')
-        sb.append("面板：").append(panelAddr).append("    网关：").append(gwAddr).append('\n')
-        sb.append("已运行：").append(RequestStats.fmtDur(uptimeMs)).append('\n')
-        sb.append("今日：").append(req).append(" 次请求 / ")
-            .append(RequestStats.fmtTok(snap?.inTok ?: 0)).append(" in / ")
-            .append(RequestStats.fmtTok(snap?.outTok ?: 0)).append(" out / ")
-            .append(fail).append(" 错误")
-        if (rate != null) sb.append("（").append(rate).append("%）")
-        sb.append('\n')
-        sb.append("最近：").append(
-            last?.let {
-                "${shorten(it.model, 20)} · ${it.provider.ifBlank { "-" }} · ${RequestStats.fmtMs(it.ms)} · ${it.status}"
-            } ?: "暂无请求",
-        )
-        val top = snap?.topModels.orEmpty()
-        if (top.isNotEmpty()) {
-            sb.append('\n').append("模型 TOP：")
-                .append(top.joinToString(" · ") { "${shorten(it.model, 16)} ${it.req}" })
+        // 展开态压到 5 行内：地址、运行时长、今日用量、最近一次，出错再加一行。
+        // 去掉 PID、模型 TOP3、错误率——这些排查时才需要，日志页和失败明细页更合适。
+        val sb = StringBuilder(160)
+        sb.append("面板 ").append(panelAddr).append("   网关 ").append(gwAddr)
+        sb.append('\n').append("已运行 ").append(RequestStats.fmtDur(uptimeMs))
+        sb.append('\n').append("今日 ").append(req).append(" 次 · 失败 ").append(fail)
+            .append(" · in ").append(RequestStats.fmtTok(snap?.inTok ?: 0))
+            .append(" / out ").append(RequestStats.fmtTok(snap?.outTok ?: 0))
+        last?.let {
+            sb.append('\n').append("最近 ").append(shorten(it.model, 18))
+                .append(' ').append(RequestStats.fmtMs(it.ms)).append(' ').append(it.status)
         }
-        // 有失败时单独一行给出最近一次错误，方便直接判断是哪家上游/哪个模型在掉
         val err = snap?.lastError
         if (fail > 0 && err != null) {
-            sb.append('\n').append("最近错误：")
-                .append(shorten(err.model, 20)).append(' ').append(err.status)
-                .append(' ').append(RequestStats.fmtMs(err.ms))
+            sb.append('\n').append("最近错误 ").append(shorten(err.model, 18))
+                .append(' ').append(err.status)
         }
         if (phase == Phase.ERROR) {
-            sb.append('\n').append("原因：").append(shorten(phaseReason ?: st.lastError ?: "未知", 60))
+            sb.append('\n').append("原因 ").append(shorten(phaseReason ?: st.lastError ?: "未知", 48))
         }
         // 标题里的「·」在部分 ROM 会被渲染成怪符号，这里改用空格分隔
         return NotifContent("magpie ${phaseLabel()}", body, sub, sb.toString())
