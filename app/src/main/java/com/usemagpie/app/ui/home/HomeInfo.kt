@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Language
@@ -133,7 +134,8 @@ internal fun GatewayKeyCard(ui: HomeUi) {
 @Composable
 internal fun EntryList(nav: NavController, ui: HomeUi) {
     val items = listOf(
-        Entry("面板", "Web 控制台：网关、密钥、配置", Icons.Default.Language, "panel"),
+        Entry("面板", "网关、密钥、配置（原生概览）", Icons.Default.Dashboard, "panelNative"),
+        Entry("完整面板", "WebView 版控制台：全部功能", Icons.Default.Language, "panel"),
         Entry("供应商", if (ui.providerCount > 0) "已接入 ${ui.providerCount} 个上游" else "管理上游 API Key", Icons.AutoMirrored.Filled.List, "providers"),
         Entry("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart, "usage"),
         Entry("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article, "log"),
