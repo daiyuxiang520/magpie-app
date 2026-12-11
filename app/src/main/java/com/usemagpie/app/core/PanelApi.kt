@@ -104,51 +104,15 @@ object PanelApi {
         val secret: String? = null,
     )
 
-    /**
-     * 拉网关密钥列表。与 /api/state 同一套 k= 鉴权。
-     */
-    suspend fun fetchKeys(ctx: Context): Result<KeysResp> = withContext(Dispatchers.IO) {
-        runCatching { httpGet(ctx, "/api/caller-keys") }.mapBodyKeys()
-    }
-
-    /**
-     * 对密钥执行操作。action ∈ rename-key / on-key / off-key / rotate-key …
-     * 请求体是 access.Change 的子集（key 必填，name 按需）。
-     * rotate-key 成功时响应带新明文 secret。
-     */
-    suspend fun keyAction(ctx: Context, action: String, keyId: String, newName: String? = null): Result<KeysChangeResp> =
-        withContext(Dispatchers.IO) {
-            runCatching {
-                val s = Settings.get(ctx).state.value
-                val body = buildString {
-                    append("{\"key\":").append(json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(keyId)))
-                    if (!newName.isNullOrBlank()) {
-                        append(",\"name\":").append(json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(newName)))
-                    }
-                    append("}")
-                }
-                val conn = (URL("http://127.0.0.1:${s.panelPort}/api/caller-keys/$action?k=${s.webKey}").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6000
-                    readTimeout = 6000
-                    requestMethod = "POST"
-                    setRequestProperty("Content-Type", "application/json")
-                    doOutput = true
-                }
-                try {
-                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                    val code = conn.responseCode
-                    val respBody = (if (code in 200..299) conn.inputStream else conn.errorStream)
-                        ?.bufferedReader()?.use { it.readText() } ?: ""
-                    code to respBody
-                } finally {
-                    conn.disconnect()
-                }
-            }.mapBodyChange()
-        }
-
     private fun Result<Pair<Int, String>>.mapBodyKeys(): Result<KeysResp> = runCatching {
         val (code, body) = getOrThrow()
-        decodeKeys(code, body)
+        when {
+            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+            code !in 200..299 -> throw IllegalStateException(
+                body.lineSequence().firstOrNull()?.take(120) ?: "面板返回 HTTP $code",
+            )
+            else -> json.decodeFromString<KeysResp>(body)
+        }
     }.onFailure { logPanelFailure(it) }
 
     private fun Result<Pair<Int, String>>.mapBodyChange(): Result<KeysChangeResp> = runCatching {
@@ -162,14 +126,6 @@ object PanelApi {
         }
     }.onFailure { logPanelFailure(it) }
 
-    private fun decodeKeys(code: Int, body: String): KeysResp = when {
-        code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
-        code !in 200..299 -> throw IllegalStateException(
-            body.lineSequence().firstOrNull()?.take(120) ?: "面板返回 HTTP $code",
-        )
-        else -> json.decodeFromString<KeysResp>(body)
-    }
-
     private fun logPanelFailure(e: Throwable) {
         if (e !is IllegalStateException) {
             LogBus.emit("[app] 面板请求失败: ${e.javaClass.simpleName}: ${e.message}")
@@ -178,42 +134,91 @@ object PanelApi {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** 请求 URL 的公共拼法：带 k。 */
-    private fun stateUrl(s: Settings.Snapshot, path: String) =
-        URL("http://127.0.0.1:${s.panelPort}${path}${if (path.contains('?')) "&" else "?"}k=${s.webKey}")
+    // ── 面板会话（cookie）─────────────────────────────────────────
+    //
+    // 面板 /api/* 的鉴权走 cookie，不走 ?k=：官方文档（docs/subsystems/gui-shell.md
+    // Browser mode 一节）写明「browser signs in with a run key in a link」，页面带
+    // ?k= 打开时服务端回 303 并下发 magpie_web_* cookie（SameSite=Lax），之后
+    // /api/* 只认这个 cookie（webOwnPage answers /api for the page's own origin）。
+    // WebView 能用是因为浏览器持着 cookie；HttpURLConnection 必须自己走一遍登录。
 
-    /** 拉一次 state（GET /api/state）。 */
-    suspend fun fetchState(ctx: Context): Result<State> = withContext(Dispatchers.IO) {
-        runCatching { httpGet(ctx, "/api/state") }.mapBody()
-    }
+    /** 会话 cookie（magpie_web_*），进程内缓存；key 变了自动重登。 */
+    @Volatile
+    private var session: Pair<String, String>? = null // (webKey, cookie)
 
     /**
-     * 对某个 agent 执行操作（POST /api/agents/{action}/{id}）。
-     * action ∈ connect / disconnect / reapply / keep，无请求体，返回操作后的新 state。
+     * 用 webKey 登录面板，抓 Set-Cookie。
+     * 页面 GET /?k=<key> 回 303 + Set-Cookie；instanceFollowRedirects=false 才能看到。
      */
-    suspend fun agentAction(ctx: Context, action: String, id: String): Result<State> =
-        withContext(Dispatchers.IO) {
-            runCatching { httpGet(ctx, "/api/agents/$action/$id", post = true) }.mapBody()
+    private fun login(s: Settings.Snapshot): String? {
+        val conn = (URL("http://127.0.0.1:${s.panelPort}/?k=${s.webKey}").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            instanceFollowRedirects = false
         }
+        try {
+            // 303/302 都可能有 Set-Cookie；200（无 key 也可能直接 200？不会，401 拦着）也兜一把
+            val cookies = conn.headerFields?.get("Set-Cookie").orEmpty()
+            return cookies.firstOrNull { it.startsWith("magpie_web_") }
+                ?.substringBefore(';')
+        } finally {
+            conn.disconnect()
+        }
+    }
 
-    private fun httpGet(ctx: Context, path: String, post: Boolean = false): Pair<Int, String> {
-        val s = Settings.get(ctx).state.value
-        val conn = (stateUrl(s, path).openConnection() as HttpURLConnection).apply {
+    /** 拿有效 cookie；没有或 key 变了就重新登录。失败返回 null（调用方按 401 处理）。 */
+    @Synchronized
+    private fun ensureSession(s: Settings.Snapshot): String? {
+        val cur = session
+        if (cur != null && cur.first == s.webKey) return cur.second
+        val cookie = login(s) ?: return null
+        session = s.webKey to cookie
+        return cookie
+    }
+
+    /** 会话失效（401）时清掉，下一次调用重登。 */
+    @Synchronized
+    private fun dropSession() { session = null }
+
+    private fun open(s: Settings.Snapshot, path: String, post: Boolean, postBody: String? = null): Pair<Int, String> {
+        val cookie = ensureSession(s)
+        val conn = (URL("http://127.0.0.1:${s.panelPort}$path").openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000
             readTimeout = 6000
             requestMethod = if (post) "POST" else "GET"
             setRequestProperty("Accept", "application/json")
             if (post) setRequestProperty("Content-Type", "application/json")
+            if (cookie != null) setRequestProperty("Cookie", cookie)
+            if (postBody != null) doOutput = true
         }
         try {
+            if (postBody != null) {
+                conn.outputStream.use { it.write(postBody.toByteArray(Charsets.UTF_8)) }
+            }
             val code = conn.responseCode
-            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+            var body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                 ?.bufferedReader()?.use { it.readText() } ?: ""
+            // 面板可能又发新 cookie（轮换会话），顺手更新
+            conn.headerFields?.get("Set-Cookie").orEmpty()
+                .firstOrNull { it.startsWith("magpie_web_") }?.let { session = s.webKey to it.substringBefore(';') }
             return code to body
         } finally {
             conn.disconnect()
         }
     }
+
+    /** 带 401 重登重试的公共执行器。 */
+    private suspend fun exec(ctx: Context, path: String, post: Boolean = false, postBody: String? = null): Pair<Int, String> =
+        withContext(Dispatchers.IO) {
+            val s = Settings.get(ctx).state.value
+            var r = open(s, path, post, postBody)
+            if (r.first == 401) {
+                // 会话过期/key 被重置：清缓存重登一次
+                dropSession()
+                r = open(s, path, post, postBody)
+            }
+            r
+        }
 
     /** 统一把 (code, body) 变成 State 或带可读信息的失败。 */
     private fun Result<Pair<Int, String>>.mapBody(): Result<State> = runCatching {
@@ -226,9 +231,37 @@ object PanelApi {
             )
             else -> json.decodeFromString<State>(body)
         }
-    }.onFailure { e ->
-        if (e !is IllegalStateException) {
-            LogBus.emit("[app] 面板请求失败: ${e.javaClass.simpleName}: ${e.message}")
-        }
-    }
+    }.onFailure { logPanelFailure(it) }
+
+    /** 拉一次 state（GET /api/state）。 */
+    suspend fun fetchState(ctx: Context): Result<State> =
+        runCatching { exec(ctx, "/api/state") }.mapBody()
+
+    /**
+     * 对某个 agent 执行操作（POST /api/agents/{action}/{id}）。
+     * action ∈ connect / disconnect / reapply / keep，无请求体，返回操作后的新 state。
+     */
+    suspend fun agentAction(ctx: Context, action: String, id: String): Result<State> =
+        runCatching { exec(ctx, "/api/agents/$action/$id", post = true) }.mapBody()
+
+    /** 拉网关密钥列表。 */
+    suspend fun fetchKeys(ctx: Context): Result<KeysResp> =
+        runCatching { exec(ctx, "/api/caller-keys") }.mapBodyKeys()
+
+    /**
+     * 对密钥执行操作。action ∈ rename-key / on-key / off-key / rotate-key …
+     * 请求体是 access.Change 的子集（key 必填，name 按需）。
+     * rotate-key 成功时响应带新明文 secret。
+     */
+    suspend fun keyAction(ctx: Context, action: String, keyId: String, newName: String? = null): Result<KeysChangeResp> =
+        runCatching {
+            val body = buildString {
+                append("{\"key\":").append(json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(keyId)))
+                if (!newName.isNullOrBlank()) {
+                    append(",\"name\":").append(json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(newName)))
+                }
+                append("}")
+            }
+            exec(ctx, "/api/caller-keys/$action", post = true, postBody = body)
+        }.mapBodyChange()
 }
