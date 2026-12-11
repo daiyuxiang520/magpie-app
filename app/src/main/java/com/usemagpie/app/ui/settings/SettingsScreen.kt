@@ -3,6 +3,9 @@ package com.usemagpie.app.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -25,11 +29,16 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.ConfigBackup
 import com.usemagpie.app.core.GatewayService
 import com.usemagpie.app.core.KeepAlive
 import com.usemagpie.app.ui.theme.MagpieStatus
 import com.usemagpie.app.ui.theme.UiPrefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val CardShape = RoundedCornerShape(16.dp)
 
@@ -162,6 +171,9 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             item(key = "gatewayKey") {
                 GatewayKeySection(vm, s.gatewayKey, s.gatewayPort, snackbar, scope)
             }
+
+            // ── 配置备份 ──
+            item(key = "backup") { BackupSection(ctx, snackbar, scope) }
 
             // ── 版本 ──
             item(key = "version") { VersionSection(vm, snackbar, scope) }
@@ -586,6 +598,107 @@ private fun StatusLine(label: String, ok: Boolean, onFix: () -> Unit) {
         if (!ok) TextButton(onClick = onFix) { Text("去开启", style = MaterialTheme.typography.labelMedium) }
     }
 }
+
+/**
+ * 「备份」区块：把设置 / 渠道 / 网关密钥导出成一个 JSON，或从备份写回。
+ *
+ * 两个按钮都用 SAF（CreateDocument / OpenDocument），拿到的是一次性 Uri，不需要任何存储权限。
+ * 导入前必须过一次确认框：它会覆盖当前设置并合并渠道配置，而且备份文件里 key 是明文。
+ * 导入是同步文件 IO，放 Dispatchers.IO，别卡住设置页的滚动。
+ */
+@Composable
+private fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: CoroutineScope) {
+    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(ConfigBackup.MIME),
+    ) { uri ->
+        if (uri != null) {
+            val r = ConfigBackup.exportTo(ctx, uri)
+            val msg = r.getOrNull()?.let { ctx.getString(R.string.backup_export_ok, it) }
+                ?: ctx.getString(R.string.backup_export_fail, r.exceptionOrNull()?.message ?: "未知错误")
+            scope.launch { snackbar.showSnackbar(msg) }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) pendingImport = uri }
+
+    SectionCard(
+        icon = Icons.Default.SaveAlt,
+        title = stringResource(R.string.backup_title),
+        hint = stringResource(R.string.backup_hint),
+    ) {
+        Text(
+            stringResource(R.string.backup_desc),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = { exportLauncher.launch(ConfigBackup.suggestedFileName()) },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.backup_export), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+            FilledTonalButton(
+                onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            ) { Text(stringResource(R.string.backup_import), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+        }
+        Text(
+            stringResource(R.string.backup_plaintext_warn),
+            style = MaterialTheme.typography.labelSmall,
+            color = MagpieStatus.warning,
+        )
+    }
+
+    val target = pendingImport
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) pendingImport = null },
+            title = { Text(stringResource(R.string.backup_import_confirm_title)) },
+            text = { Text(stringResource(R.string.backup_import_confirm_msg)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        scope.launch {
+                            val r = withContext(Dispatchers.IO) { ConfigBackup.importFrom(ctx, target) }
+                            busy = false
+                            pendingImport = null
+                            snackbar.showSnackbar(
+                                if (r.ok) ctx.getString(R.string.backup_import_ok, r.summary())
+                                else importFailText(ctx, r),
+                            )
+                        }
+                    },
+                ) {
+                    Text(
+                        if (busy) stringResource(R.string.backup_import_busy)
+                        else stringResource(R.string.backup_import_confirm_ok),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !busy, onClick = { pendingImport = null }) {
+                    Text(stringResource(R.string.backup_cancel))
+                }
+            },
+        )
+    }
+}
+
+/** 导入失败的三种文案：schema 不支持 / 解析失败 / 读写失败。 */
+private fun importFailText(ctx: Context, r: ConfigBackup.ImportResult): String =
+    when (r.fail) {
+        ConfigBackup.Fail.UNSUPPORTED -> ctx.getString(R.string.backup_import_schema, r.message)
+        ConfigBackup.Fail.PARSE -> ctx.getString(R.string.backup_import_parse, r.message)
+        else -> ctx.getString(R.string.backup_import_io, r.message)
+    }
 
 // ── 工具 ──
 
