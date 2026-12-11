@@ -31,6 +31,7 @@ import com.usemagpie.app.ui.panel.PanelScreen
 import com.usemagpie.app.ui.providers.ProvidersScreen
 import com.usemagpie.app.ui.settings.SettingsScreen
 import com.usemagpie.app.ui.theme.MagpieTheme
+import com.usemagpie.app.ui.usage.FailuresScreen
 import com.usemagpie.app.ui.usage.UsageScreen
 import java.util.Locale
 
@@ -129,6 +130,7 @@ private fun AppRoot(navAsk: MutableState<NavAsk?>) {
                 composable(MainActivity.PAGE_PANEL) { PanelScreen(nav) }
                 composable("providers") { ProvidersScreen(nav) }
                 composable("usage") { UsageScreen(nav) }
+                composable("failures") { FailuresScreen(nav) }
                 composable(MainActivity.PAGE_LOG) { LogScreen(nav) }
                 composable("settings") { SettingsScreen(nav) }
             }

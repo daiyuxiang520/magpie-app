@@ -75,7 +75,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(Gap),
         ) {
             Spacer(Modifier.height(4.dp))
-            StatusCard(ui)
+            StatusCard(ui, nav)
             ControlRow(ui, vm)
             UpdateCard(ui = ui, vm = vm)
             GatewayKeyCard(ui)
@@ -92,7 +92,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
  * 首屏未拿到快照（loaded=false）时显示「正在读取」，而不是先闪一下「网关已停止」。
  */
 @Composable
-private fun StatusCard(ui: HomeUi) {
+private fun StatusCard(ui: HomeUi, nav: NavController) {
     val running = ui.status.running
     val firstLoad = !ui.loaded
     val accent = when {
@@ -216,6 +216,8 @@ private fun StatusCard(ui: HomeUi) {
                     ok = null,
                     modifier = Modifier.weight(1f),
                     hint = if (ui.loaded && ui.todayFail > 0) "失败 ${ui.todayFail}" else "",
+                    // 「失败 N」可点：进失败明细页。hint 为空时这段文字不渲染，也就点不到。
+                    onHintClick = { nav.navigate("failures") },
                 )
             }
 
@@ -252,6 +254,7 @@ private fun StatTile(
     ok: Boolean?,
     modifier: Modifier = Modifier,
     hint: String = "",
+    onHintClick: (() -> Unit)? = null,
 ) {
     Surface(
         modifier = modifier,
@@ -291,6 +294,12 @@ private fun StatTile(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                         maxLines = 1,
+                        // 有回调时才可点（目前只有「失败 N」传了）；只加 2dp 纵向内边距，
+                        // 不改变这一行的宽度，也不把 tile 撑高（否则和同行另一格高度不一致）。
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = onHintClick != null) { onHintClick?.invoke() }
+                            .padding(vertical = 2.dp),
                     )
                 }
             }
