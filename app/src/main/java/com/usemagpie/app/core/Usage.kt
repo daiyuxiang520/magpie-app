@@ -116,33 +116,50 @@ object Usage {
     /**
      * 把最近 [days] 天的请求明细导出成 CSV 文本（带 UTF-8 BOM，Excel 直接打开不乱码）。
      * 区间口径与 [summarize] 完全一致：本地时区、含今天往前推 days-1 天。
-     * 只在这里拼字符串，写文件交给调用方（SAF），保持本类无副作用。
+     *
+     * 走流式读取：边读边判断日期，窗口外的行直接跳过，不构造中间 List。
+     * （原实现先 allRows() 把整个文件解析成 List 再 filter，30 天导出时内存翻倍、还要全量解析。）
      */
     fun exportCsv(context: Context, days: Int): String {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val from = today.minusDays((days - 1).toLong())
-        val rows = allRows(context).filter {
-            try {
-                val d = Instant.parse(it.t).atZone(zone).toLocalDate()
-                !d.isBefore(from) && !d.isAfter(today)
-            } catch (_: Exception) { false }
-        }
-        val sb = StringBuilder(rows.size * 128 + 256)
+        val sb = StringBuilder(4096)
         sb.append('\uFEFF') // UTF-8 BOM
         sb.append("时间,模型,供应商,Agent,状态,耗时(ms),输入token,输出token,cache_read,cache_write,接口\n")
-        for (r in rows) {
-            sb.append(csvCell(r.t)).append(',')
-            sb.append(csvCell(r.model.ifBlank { r.kind })).append(',')
-            sb.append(csvCell(r.provider)).append(',')
-            sb.append(csvCell(r.agent)).append(',')
-            sb.append(r.status).append(',')
-            sb.append(r.ms).append(',')
-            sb.append(r.inTok).append(',')
-            sb.append(r.outTok).append(',')
-            sb.append(r.cacheRead).append(',')
-            sb.append(r.cacheWrite).append(',')
-            sb.append(csvCell(r.ep)).append('\n')
+
+        val f = GatewayManager.get(context).usageFile()
+        if (!f.exists()) return sb.toString()
+        try {
+            f.bufferedReader().useLines { seq ->
+                seq.forEach { line ->
+                    if (line.isBlank()) return@forEach
+                    val r = try {
+                        json.decodeFromString<Row>(line)
+                    } catch (_: Exception) {
+                        return@forEach
+                    }
+                    val d = try {
+                        Instant.parse(r.t).atZone(zone).toLocalDate()
+                    } catch (_: Exception) {
+                        return@forEach
+                    }
+                    if (d.isBefore(from) || d.isAfter(today)) return@forEach
+                    sb.append(csvCell(r.t)).append(',')
+                    sb.append(csvCell(r.model.ifBlank { r.kind })).append(',')
+                    sb.append(csvCell(r.provider)).append(',')
+                    sb.append(csvCell(r.agent)).append(',')
+                    sb.append(r.status).append(',')
+                    sb.append(r.ms).append(',')
+                    sb.append(r.inTok).append(',')
+                    sb.append(r.outTok).append(',')
+                    sb.append(r.cacheRead).append(',')
+                    sb.append(r.cacheWrite).append(',')
+                    sb.append(csvCell(r.ep)).append('\n')
+                }
+            }
+        } catch (_: Exception) {
+            // 读失败就返回已拼好的部分，不让导出整块失败
         }
         return sb.toString()
     }
