@@ -360,7 +360,6 @@ class GatewayService : Service() {
         val panelAddr = "$host:${s.panelPort}"
         val gwAddr = "$host:${s.gatewayPort}"
         val snap = statsSnap
-        val last = snap?.last
 
         val req = snap?.req ?: 0L
         val fail = snap?.fail ?: 0L
@@ -378,25 +377,20 @@ class GatewayService : Service() {
         // 放在常驻通知上既占地方又没参考价值。
         val sub = if (phase == Phase.RUNNING) "已运行 ${RequestStats.fmtDur(uptimeMs)}" else ""
 
-        // 展开态压到 5 行内：地址、运行时长、今日用量、最近一次，出错再加一行。
-        // 去掉 PID、模型 TOP3、错误率——这些排查时才需要，日志页和失败明细页更合适。
-        val sb = StringBuilder(160)
-        sb.append("面板 ").append(panelAddr).append("   网关 ").append(gwAddr)
+        // 展开态压到 3 行以内：地址一行、运行+今日一行、出错再加一行。
+        // 去掉 in/out token、最近一次请求详情——常驻通知上太挤，这些进 App 看。
+        val sb = StringBuilder(96)
+        sb.append("面板 ").append(panelAddr).append(" · 网关 ").append(gwAddr)
         sb.append('\n').append("已运行 ").append(RequestStats.fmtDur(uptimeMs))
-        sb.append('\n').append("今日 ").append(req).append(" 次 · 失败 ").append(fail)
-            .append(" · in ").append(RequestStats.fmtTok(snap?.inTok ?: 0))
-            .append(" / out ").append(RequestStats.fmtTok(snap?.outTok ?: 0))
-        last?.let {
-            sb.append('\n').append("最近 ").append(shorten(it.model, 18))
-                .append(' ').append(RequestStats.fmtMs(it.ms)).append(' ').append(it.status)
-        }
+            .append(" · 今日 ").append(req).append(" 次")
+        if (fail > 0) sb.append(" · 失败 ").append(fail)
         val err = snap?.lastError
         if (fail > 0 && err != null) {
             sb.append('\n').append("最近错误 ").append(shorten(err.model, 18))
                 .append(' ').append(err.status)
         }
         if (phase == Phase.ERROR) {
-            sb.append('\n').append("原因 ").append(shorten(phaseReason ?: st.lastError ?: "未知", 48))
+            sb.append('\n').append("原因 ").append(shorten(phaseReason ?: st.lastError ?: "未知", 40))
         }
         // 标题里的「·」在部分 ROM 会被渲染成怪符号，这里改用空格分隔
         return NotifContent("magpie ${phaseLabel()}", body, sub, sb.toString())
