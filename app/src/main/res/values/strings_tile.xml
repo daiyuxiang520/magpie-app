@@ -8,5 +8,8 @@
     <!-- 副标题（Android 10+）：有今日用量时显示次数与 token，否则退化到端口 -->
     <string name="tile_sub_today">今日 %1$d 次 · %2$s tok</string>
     <string name="tile_sub_starting">正在拉起 · 3~8 秒</string>
+    <string name="tile_sub_starting_slow">启动较慢 · 仍在等</string>
     <string name="tile_sub_ports">面板 %1$d · 网关 %2$d</string>
+    <!-- 前台服务被系统限制时的提示 -->
+    <string name="tile_toast_start_failed">启动被系统拦下，请打开 magpie 应用后再试</string>
 </resources>

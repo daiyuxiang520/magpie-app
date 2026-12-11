@@ -1,27 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 快捷设置磁贴图标：圆角方块 + 小鸟式笑脸（两只眼 + 一条嘴）。
-     单色（纯白）交付，让系统按磁贴的 active/inactive 自动染色；
-     24dp 网格，笔画 1.8 保证在小尺寸磁贴里也不糊。 -->
+<!-- 快捷设置磁贴图标：圆角方块 + 小鸟笑脸（两只眼 + 一条嘴）。
+     单色纯白交付：磁贴图标由 SystemUI 按「激活/未激活」统一染色，
+     自己写死颜色（尤其写死品牌金 #F5C542）会在浅色主题的灰态下糊掉；
+     笔画 2.4、眼点半径 1.35 是 24dp 网格下仍能辨认的粗细。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M8,2.5h8a5.5,5.5 0 0 1 5.5,5.5v8a5.5,5.5 0 0 1 -5.5,5.5h-8a5.5,5.5 0 0 1 -5.5,-5.5v-8a5.5,5.5 0 0 1 5.5,-5.5z"
+        android:pathData="M8,2.4h8a5.6,5.6 0 0 1 5.6,5.6v8a5.6,5.6 0 0 1 -5.6,5.6h-8a5.6,5.6 0 0 1 -5.6,-5.6v-8a5.6,5.6 0 0 1 5.6,-5.6z"
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.8" />
+        android:strokeWidth="2.4" />
     <path
-        android:pathData="M10.1,9.6a1.1,1.1 0 1 1 -2.2,0a1.1,1.1 0 1 1 2.2,0"
+        android:pathData="M10.35,9.5a1.35,1.35 0 1 1 -2.7,0a1.35,1.35 0 1 1 2.7,0"
         android:fillColor="#FFFFFFFF" />
     <path
-        android:pathData="M16.1,9.6a1.1,1.1 0 1 1 -2.2,0a1.1,1.1 0 1 1 2.2,0"
+        android:pathData="M16.35,9.5a1.35,1.35 0 1 1 -2.7,0a1.35,1.35 0 1 1 2.7,0"
         android:fillColor="#FFFFFFFF" />
     <path
-        android:pathData="M8.6,14c2.1,1.7 4.7,1.7 6.8,0"
+        android:pathData="M8.8,14.1c2.0,1.6 4.4,1.6 6.4,0"
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round"
-        android:strokeWidth="1.8" />
+        android:strokeWidth="2.4" />
 </vector>
