@@ -17,10 +17,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +44,23 @@ import androidx.navigation.NavController
 @Composable
 fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+
+    // 「检查更新」点完要有反馈：没配更新源/已是最新/失败，都弹一句，
+    // 否则 UpdateCard 因为 !hasUpdate 提前 return，用户会以为按钮坏了。
+    LaunchedEffect(ui.checkingUpdate, ui.update) {
+        if (!ui.checkingUpdate) {
+            val r = ui.update
+            val msg = when {
+                r == null -> null
+                r.hasUpdate -> "发现新版本 ${r.feed?.versionName ?: ""}"
+                r.error == "未配置更新源" -> "未配置更新源，无法检查更新"
+                r.error != null -> "检查更新失败：${r.error}"
+                else -> "已是最新版本（v${r.installedName}）"
+            }
+            msg?.let { snackbar.showSnackbar(it) }
+        }
+    }
 
     // 只在页面 RESUMED 时轮询：切后台/息屏立即停，回前台先刷一次再续 2.5s 节奏。
     LifecycleResumeEffect(Unit) {
@@ -48,6 +69,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("magpie", fontWeight = FontWeight.Bold) },

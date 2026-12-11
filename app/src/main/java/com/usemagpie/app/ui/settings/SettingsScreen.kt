@@ -194,7 +194,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                 }
             }
 
-            // ── DSH Go 接入 ──
+            // ── Agent 接入 ──
             if (shown("gatewayKey")) item(key = "gatewayKey") {
                 GatewayKeySection(vm, s.gatewayKey, s.gatewayPort, snackbar, scope)
             }
@@ -240,7 +240,7 @@ private val SETTINGS_GROUPS = listOf(
     SettingsGroup("run", "运行", "开机自启 / 局域网 / 限额", "自启 开机 局域网 lan 限额 上限 请求 失败"),
     SettingsGroup("appearance", "外观", "动态取色", "外观 主题 颜色 取色 动态 壁纸"),
     SettingsGroup("webKey", "访问密钥", "面板 key", "key 密钥 面板 地址 复制 重置"),
-    SettingsGroup("gatewayKey", "DSH Go 接入", "网关密钥", "dsh go 网关 密钥 连接 测试"),
+    SettingsGroup("gatewayKey", "Agent 接入", "网关密钥", "dsh go claude code codex cursor cline chatbox 网关 密钥 连接 测试"),
     SettingsGroup("backup", "配置备份", "导出 / 导入 / 加密", "备份 导出 导入 加密 密码 json"),
     SettingsGroup("version", "版本", "检查更新", "版本 更新 app 升级"),
     SettingsGroup("gatewayBin", "网关二进制", "单独更新 / 回退", "网关 二进制 更新 回退 下载"),

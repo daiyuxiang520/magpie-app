@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.usemagpie.app.ui.theme.MagpieStatus
 import kotlinx.coroutines.launch
 
-/** DSH Go 接入密钥。 */
+/** Agent 接入密钥：任何兼容 OpenAI 接口的客户端都能用。 */
 @Composable
 internal fun GatewayKeySection(
     vm: SettingsViewModel,
@@ -32,7 +32,12 @@ internal fun GatewayKeySection(
     val result by vm.testResult.collectAsStateWithLifecycle()
     var input by remember(savedKey) { mutableStateOf(savedKey) }
 
-    SectionCard(icon = Icons.Default.Key, title = "DSH Go 接入") {
+    SectionCard(icon = Icons.Default.Key, title = "Agent 接入") {
+        Text(
+            "任何兼容 OpenAI 接口的客户端都能接入：DSH Go、Claude Code、Codex、Cursor、Cline、Chatbox 等。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(
             "magpie 只认它自己开的密钥：面板 → 网关(Gateway) → 新建密钥，然后回来刷新。",
             style = MaterialTheme.typography.labelSmall,

@@ -58,13 +58,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 
-/** DSH Go 接入信息：默认收起（首页更短），展开后默认掩码，点「显示」才看完整密钥。 */
+/** Agent 接入信息：默认收起（首页更短），展开后默认掩码，点「显示」才看完整密钥。 */
 @Composable
 internal fun GatewayKeyCard(ui: HomeUi) {
     if (ui.gatewayKey.isBlank()) return
     val ctx = LocalContext.current
     var revealed by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    var examplesOpen by remember { mutableStateOf(false) }
 
     Card(modifier = Modifier.fillMaxWidth(), shape = CardShape) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
@@ -75,7 +76,7 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                 Icon(Icons.Default.VpnKey, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("DSH Go 接入", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("Agent 接入", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(
                         ui.gatewayBaseUrl,
                         style = MaterialTheme.typography.labelSmall,
@@ -125,8 +126,68 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                     Spacer(Modifier.width(4.dp))
                     Text("复制接入地址", style = MaterialTheme.typography.labelMedium)
                 }
+                Spacer(Modifier.height(10.dp))
+                // 通用说明：这个网关不是只给 DSH Go 用的，任何 OpenAI 兼容客户端都行
+                Text(
+                    "任何兼容 OpenAI 接口的客户端都能接入：DSH Go、Claude Code、Codex、Cursor、Cline、Chatbox 等",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                // 接入示例：默认收起，避免把首页卡片撑太长
+                Row(
+                    Modifier.fillMaxWidth().clickable { examplesOpen = !examplesOpen },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "接入示例",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Icon(
+                        if (examplesOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (examplesOpen) "收起示例" else "展开示例",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                if (examplesOpen) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ExampleRow("DSH Go", "Base URL 填上面的地址，API Key 填网关密钥")
+                            ExampleRow("Claude Code", "ANTHROPIC_BASE_URL = 地址\nANTHROPIC_AUTH_TOKEN = 网关密钥")
+                            ExampleRow("Codex / Cursor / Cline", "Base URL + API Key 两栏分别填地址和密钥")
+                            ExampleRow("Chatbox 等桌面客户端", "API 地址选 OpenAI 兼容，填地址 + 密钥")
+                        }
+                    }
+                }
             }
         }
+    }
+}
+
+/** 接入示例的一行：客户端名 + 填法。 */
+@Composable
+private fun ExampleRow(name: String, how: String) {
+    Column {
+        Text(
+            name,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            how,
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
