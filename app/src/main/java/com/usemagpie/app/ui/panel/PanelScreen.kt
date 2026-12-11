@@ -12,7 +12,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -22,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -32,6 +35,7 @@ import androidx.navigation.NavController
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.Settings
+import org.json.JSONObject
 
 /**
  * magpie 面板。
@@ -57,8 +61,6 @@ fun PanelScreen(nav: NavController) {
     val canGoBack = remember { mutableStateOf(false) }
     /** 需要在 App 内打开的外链（等用户确认），null = 无弹窗 */
     val pendingExternal = remember { mutableStateOf<String?>(null) }
-    /** 标题副行：当前实际所在页面 host */
-    val pageLabel = remember { mutableStateOf("") }
 
     val panelUrl = settings.panelUrl
     // 「本机」判定：面板固定监听 127.0.0.1；LAN 模式同一台手机的网卡 IP 也算本机。
@@ -90,8 +92,9 @@ fun PanelScreen(nav: NavController) {
                 title = {
                     Column {
                         Text("magpie 面板", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        // 原生化：不再暴露 127.0.0.1:3430 这种地址，改成 App 化文案
                         Text(
-                            pageLabel.value.ifBlank { panelUrl.substringAfter("//").substringBefore("/?k=") },
+                            "本地服务",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -127,6 +130,10 @@ fun PanelScreen(nav: NavController) {
                     WebView(c).apply {
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                         val ws = this.settings
+                        // App 内嵌标识 UA：页面可据此收敛浏览器导向的入口
+                        if (!ws.userAgentString.contains("MagpieApp/")) {
+                            ws.userAgentString = "${ws.userAgentString} MagpieApp/1.0"
+                        }
                         ws.javaScriptEnabled = true
                         ws.domStorageEnabled = true
                         ws.databaseEnabled = true
@@ -134,6 +141,9 @@ fun PanelScreen(nav: NavController) {
                         ws.useWideViewPort = true
                         ws.builtInZoomControls = true
                         ws.displayZoomControls = false
+                        // 原生化：禁用长按选择文本 / 链接预览（吞掉长按，不弹上下文菜单）
+                        isLongClickable = true
+                        setOnLongClickListener { true }
                         // 面板只需要 http(s)：关掉本地文件与 content:// 读取
                         ws.allowFileAccess = false
                         ws.allowContentAccess = false
@@ -161,13 +171,14 @@ fun PanelScreen(nav: NavController) {
                                 progress.intValue = 1
                                 loading.value = true
                                 errorText.value = null
-                                hostOf(url)?.let { pageLabel.value = it }
                             }
 
                             override fun onPageFinished(v: WebView?, url: String?) {
                                 progress.intValue = 100
                                 loading.value = false
                                 canGoBack.value = v?.canGoBack() == true
+                                // 原生化：页面加载完成后注入保守 CSS，屏蔽网页感元素
+                                v?.let { injectNativeCss(it) }
                             }
 
                             override fun onReceivedError(v: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
@@ -229,18 +240,14 @@ fun PanelScreen(nav: NavController) {
                         // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
                         GatewayManager.get(c).ensureWebKeyApplied()
                         loadUrl(panelUrl)
-                        hostOf(panelUrl)?.let { pageLabel.value = it }
                         webViewState.value = this
                     }
                 },
             )
 
-            // 进度条悬浮在内容之上，不占据布局高度（塞进 topBar 会让 WebView 跳一下）
-            if (loading.value && progress.intValue in 1..99) {
-                LinearProgressIndicator(
-                    progress = { progress.intValue / 100f },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).align(Alignment.TopCenter),
-                )
+            // 加载期骨架屏：用灰色圆角块模拟原生页面结构，替代空白 + 细进度条
+            if (loading.value && errorText.value == null) {
+                PanelSkeleton()
             }
 
             errorText.value?.let { msg ->
@@ -375,6 +382,63 @@ private class PanelNavigator(
     private fun toast(msg: String) {
         runCatching { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
     }
+}
+
+/**
+ * 原生风格骨架屏：加载期用灰色圆角块占位，避免白屏 + 细进度条的网页观感。
+ */
+@Composable
+private fun PanelSkeleton() {
+    val block = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Box(Modifier.fillMaxWidth(0.55f).height(22.dp).clip(RoundedCornerShape(6.dp)).background(block))
+        repeat(4) { i ->
+            Box(
+                Modifier
+                    .fillMaxWidth(if (i % 2 == 0) 1f else 0.82f)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(block)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        repeat(2) {
+            Box(Modifier.fillMaxWidth().height(96.dp).clip(RoundedCornerShape(12.dp)).background(block))
+        }
+    }
+}
+
+/**
+ * 原生化 CSS 注入。
+ *
+ * 拿不到线上 magpie 面板的真实 DOM，因此只用「通用兜底」选择器：
+ * 仅隐藏明显暴露浏览器/网址感的元素，不动正常正文与交互。
+ *  - 各类滚动条（Webkit / Firefox / IE）；
+ *  - 页脚里指向 http(s) 的外链（常见的 footer / powered-by 区域），保留相对链接与正文。
+ * 若后续拿到真实面板结构，可在此按类名精确收敛。
+ */
+private fun injectNativeCss(view: WebView) {
+    val css = """
+        ::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
+        html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}
+        footer a[href^="http"],.footer a[href^="http"],
+        [class*="footer"] a[href^="http"],[id*="footer"] a[href^="http"],
+        [class*="powered"] a[href^="http"],[id*="powered"] a[href^="http"]{
+            display:none!important
+        }
+    """.trimIndent()
+    val js = buildString {
+        append("try{var s=document.createElement('style');s.type='text/css';")
+        append("s.appendChild(document.createTextNode(").append(JSONObject.quote(css)).append("));")
+        append("(document.head||document.documentElement).appendChild(s);}catch(e){}")
+    }
+    view.evaluateJavascript(js, null)
 }
 
 private fun hostOf(url: String?): String? {
