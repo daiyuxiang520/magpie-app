@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 快捷设置磁贴：面板里显示的标签三态 -->
+    <string name="tile_label">magpie 网关</string>
+    <string name="tile_label_running">magpie 运行中</string>
+    <string name="tile_label_starting">magpie 启动中</string>
+    <string name="tile_label_stopped">magpie 已停止</string>
+    <!-- 副标题（Android 10+）：有今日用量时显示次数与 token，否则退化到端口 -->
+    <string name="tile_sub_today">今日 %1$d 次 · %2$s tok</string>
+    <string name="tile_sub_starting">正在拉起 · 3~8 秒</string>
+    <string name="tile_sub_ports">面板 %1$d · 网关 %2$d</string>
+</resources>

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 快捷设置磁贴图标：圆角方块 + 小鸟式笑脸（两只眼 + 一条嘴）。
+     单色（纯白）交付，让系统按磁贴的 active/inactive 自动染色；
+     24dp 网格，笔画 1.8 保证在小尺寸磁贴里也不糊。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M8,2.5h8a5.5,5.5 0 0 1 5.5,5.5v8a5.5,5.5 0 0 1 -5.5,5.5h-8a5.5,5.5 0 0 1 -5.5,-5.5v-8a5.5,5.5 0 0 1 5.5,-5.5z"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8" />
+    <path
+        android:pathData="M10.1,9.6a1.1,1.1 0 1 1 -2.2,0a1.1,1.1 0 1 1 2.2,0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M16.1,9.6a1.1,1.1 0 1 1 -2.2,0a1.1,1.1 0 1 1 2.2,0"
+        android:fillColor="#FFFFFFFF" />
+    <path
+        android:pathData="M8.6,14c2.1,1.7 4.7,1.7 6.8,0"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.8" />
+</vector>
