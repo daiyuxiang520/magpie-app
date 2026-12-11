@@ -141,9 +141,27 @@ fun PanelScreen(nav: NavController) {
                         ws.useWideViewPort = true
                         ws.builtInZoomControls = true
                         ws.displayZoomControls = false
-                        // 原生化：禁用长按选择文本 / 链接预览（吞掉长按，不弹上下文菜单）
+                        // 原生化：只吞掉「链接/图片链接」的长按菜单，其余一律放行。
+                        // 关键教训：上一版无条件 `setOnLongClickListener { true }`，把 WebView
+                        // 输入框长按弹「粘贴/全选」也吞了，导致面板里根本粘不进密钥。
+                        // 现在只有点到 <a> 才拦，输入框/空白/未知类型全部交给 WebView 原生处理。
                         isLongClickable = true
-                        setOnLongClickListener { true }
+                        setOnLongClickListener { v ->
+                            val t = (v as? WebView)?.hitTestResult?.type
+                                ?: WebView.HitTestResult.UNKNOWN_TYPE
+                            t == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                        }
+                        // 兜底：个别 ROM 上 hitTestResult 更新滞后，仍可能出现链接菜单，
+                        // 这里再按类型清一次；输入框的菜单绝不清，保证粘贴可用。
+                        setOnCreateContextMenuListener { menu, _, _ ->
+                            val t = hitTestResult?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
+                            if (t == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                            ) {
+                                menu.clear()
+                            }
+                        }
                         // 面板只需要 http(s)：关掉本地文件与 content:// 读取
                         ws.allowFileAccess = false
                         ws.allowContentAccess = false
