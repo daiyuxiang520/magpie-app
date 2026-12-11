@@ -8,12 +8,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -23,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.usemagpie.app.core.PanelApi
+import com.usemagpie.app.core.RequestStats
 import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(18.dp)
@@ -61,8 +65,15 @@ fun PanelOverviewScreen(nav: NavController) {
                 title = {
                     Column {
                         Text("面板", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        // 不显示网关地址（127.0.0.1:3425 那种一看就是网址），给 App 化的副行
                         Text(
-                            state?.gateway ?: "本地服务",
+                            when {
+                                error != null -> "读取失败"
+                                loading && state == null -> "正在连接"
+                                state?.fetching == true -> "模型列表刷新中"
+                                state?.last == true -> "缓存数据 · 点击刷新更新"
+                                else -> "本地服务 · 运行中"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -107,48 +118,67 @@ fun PanelOverviewScreen(nav: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "summary") { SummaryCard(s) }
+                item(key = "today") { TodayCard() }
                 s.notice?.takeIf { it.isNotBlank() }?.let { n ->
                     item(key = "notice") { NoticeCard(n) }
                 }
-                item(key = "agentsTitle") {
-                    Text(
-                        "接入的 Agent（${s.agents.size}）",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                // 手机上没有桌面 CLI，agents 通常为空——空的时候整块不渲染，别留个「(0)」标题占位
+                if (s.agents.isNotEmpty()) {
+                    item(key = "agentsTitle") {
+                        Text(
+                            "接入的 Agent（${s.agents.size}）",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    items(s.agents, key = { it.id.ifBlank { it.name } }) { a ->
+                        AgentRow(
+                            a,
+                            busy = busyAgent == a.id,
+                            onAction = { act ->
+                                scope.launch {
+                                    busyAgent = a.id
+                                    PanelApi.agentAction(nav.context, act, a.id)
+                                        .onSuccess { state = it }
+                                        .onFailure { error = it.message ?: it.javaClass.simpleName }
+                                    busyAgent = null
+                                }
+                            },
+                        )
+                    }
                 }
-                items(s.agents, key = { it.id.ifBlank { it.name } }) { a ->
-                    AgentRow(
-                        a,
-                        busy = busyAgent == a.id,
-                        onAction = { act ->
-                            scope.launch {
-                                busyAgent = a.id
-                                PanelApi.agentAction(nav.context, act, a.id)
-                                    .onSuccess { state = it }
-                                    .onFailure { error = it.message ?: it.javaClass.simpleName }
-                                busyAgent = null
-                            }
-                        },
-                    )
+                if (s.clients.isNotEmpty()) {
+                    item(key = "clientsTitle") {
+                        Text(
+                            "请求方（${s.clients.size}）",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    item(key = "clients") {
+                        ClientsCard(s.clients)
+                    }
                 }
                 item(key = "openWeb") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { nav.navigate("panelKeys") },
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("密钥") }
+                        ) { Text("密钥", maxLines = 1) }
                         OutlinedButton(
                             onClick = { nav.navigate("panelProviders") },
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("供应商") }
+                        ) { Text("供应商", maxLines = 1) }
                         OutlinedButton(
                             onClick = { nav.navigate("panel") },
                             modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("完整面板") }
+                        ) { Text("全部功能", maxLines = 1) }
                     }
                 }
                 item(key = "footerSpace") { Spacer(Modifier.height(12.dp)) }
@@ -164,6 +194,130 @@ private fun SummaryCard(s: PanelApi.State) {
             SummaryCell("服务模型", s.served.toString(), Modifier.weight(1f))
             SummaryCell("Agent", s.agents.size.toString(), Modifier.weight(1f))
             SummaryCell("请求方", s.clients.size.toString(), Modifier.weight(1f))
+        }
+    }
+}
+
+/** 今日用量卡：与通知栏同一份增量统计（RequestStats），打开页面时读一次。 */
+@Composable
+private fun TodayCard() {
+    var today by remember { mutableStateOf<RequestStats.Snapshot?>(null) }
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) {
+        // RequestStats.read() 内部已在 IO 线程
+        today = runCatching { RequestStats(ctx).read() }.getOrNull()
+    }
+    val snap = today
+    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "今日用量",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.weight(1f))
+                if (snap == null) {
+                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                } else if (snap.req == 0L) {
+                    Text(
+                        "还没有请求",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (snap != null && snap.req > 0L) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    MiniCell("请求", snap.req.toString(), Modifier.weight(1f))
+                    MiniCell(
+                        "失败",
+                        snap.fail.toString(),
+                        Modifier.weight(1f),
+                        danger = snap.fail > 0L,
+                    )
+                    MiniCell("入", RequestStats.fmtTok(snap.inTok), Modifier.weight(1f))
+                    MiniCell("出", RequestStats.fmtTok(snap.outTok), Modifier.weight(1f))
+                }
+                snap.last?.let { last ->
+                    Text(
+                        "最近 " + last.model + " · " + RequestStats.fmtMs(last.ms) + " · " + last.status,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniCell(label: String, value: String, mod: Modifier, danger: Boolean = false) {
+    Column(mod, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 请求方列表：折叠只显示前 6 个，展开看全部（历史会话可能上百）。 */
+@Composable
+private fun ClientsCard(clients: List<PanelApi.Client>) {
+    var expanded by remember { mutableStateOf(false) }
+    val shown = if (expanded) clients else clients.take(6)
+    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            shown.forEach { c ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        c.name.ifBlank { c.id },
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (c.id.isNotBlank() && c.id != c.name) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            c.id,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            }
+            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.End)) {
+                Text(
+                    if (expanded) "收起" else "展开全部 ${clients.size} 个",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    null,
+                    Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
