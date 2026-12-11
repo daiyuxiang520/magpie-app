@@ -287,7 +287,9 @@ class GatewayService : Service() {
                 // 限额提醒：复用同一份今日快照，IO 线程同步检查（默认阈值 0 时是空操作）
                 runCatching { limitWatcher.check(snap) }
                 handler.post { applyState(st, panel || gw, snap) }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                // 采样失败不能静默：通知栏会一直停在旧数据，没有这条日志就无从判断。
+                LogBus.emit("[app] 状态采样失败: ${e.javaClass.simpleName}: ${e.message}")
                 refreshing.set(false)
             }
         }
@@ -463,7 +465,9 @@ class GatewayService : Service() {
         }
         try {
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, note)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // 通知推不出去（渠道被删/权限被撤）时通知栏会「卡住不动」，必须留痕
+            LogBus.emit("[app] 通知更新失败: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 
@@ -476,8 +480,15 @@ class GatewayService : Service() {
                     NOTIF_ID, note,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
                 )
-            } catch (_: Exception) {
-                startForeground(NOTIF_ID, note)
+            } catch (e: Exception) {
+                // API 34 上带 type 的 startForeground 可能被拒（类型未在清单声明等），
+                // 退到不带 type 的重载；两条都失败才是真的起不来，要留痕。
+                LogBus.emit("[app] 带类型的 startForeground 被拒（${e.javaClass.simpleName}），回退到兼容调用")
+                try {
+                    startForeground(NOTIF_ID, note)
+                } catch (e2: Exception) {
+                    LogBus.emit("[app] startForeground 失败: ${e2.javaClass.simpleName}: ${e2.message}")
+                }
             }
         } else {
             startForeground(NOTIF_ID, note)

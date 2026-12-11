@@ -200,10 +200,21 @@ class GatewayManager private constructor(private val app: Context) {
     fun stop() {
         val p = process ?: return
         LogBus.emit("[app] 正在停止网关 (SIGTERM)")
-        try { p.destroy() } catch (_: Exception) {}
+        try {
+            p.destroy()
+        } catch (e: Exception) {
+            LogBus.emit("[app] 发送 SIGTERM 失败（进程可能已退出）: ${e.javaClass.simpleName}: ${e.message}")
+        }
         scope.launch {
             delay(8000)
-            if (p.isAlive) { try { p.destroyForcibly() } catch (_: Exception) {} }
+            if (p.isAlive) {
+                try {
+                    p.destroyForcibly()
+                    LogBus.emit("[app] SIGTERM 8 秒未退出，已强制杀死进程")
+                } catch (e: Exception) {
+                    LogBus.emit("[app] 强制杀进程失败: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
         }
         process = null
         readerJob?.cancel()

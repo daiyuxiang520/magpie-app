@@ -58,8 +58,10 @@ object KeepAlive {
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_NONE)
                 .build()
             js.schedule(info)
-        } catch (_: Exception) {
-            // 部分 ROM 限制 persisted 任务或周期下限，忽略即可（还有闹钟与前台服务兜底）
+        } catch (e: Exception) {
+            // 部分 ROM 限制 persisted 任务或周期下限，忽略即可（还有闹钟与前台服务兜底）。
+            // 但必须留痕：Job 排不上时用户会看到「保活不生效」，没有这条日志就查不出原因。
+            LogBus.emit("[app] 周期 Job 注册失败（${e.javaClass.simpleName}: ${e.message}），依赖闹钟与前台服务兜底")
         }
     }
 
@@ -86,7 +88,9 @@ object KeepAlive {
             LogBus.emit(
                 "[app] 省电档位已切换：" + (if (st.batterySaver) "省电（闹钟 30min/Job 120min）" else "响应优先（闹钟 5min/Job 15min）")
             )
-        } catch (_: Exception) { }
+        } catch (e: Exception) {
+            LogBus.emit("[app] 切换省电档位失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
     }
 
     /** 打开厂商「自启动 / 后台运行」管理页，失败则退到应用详情。 */
