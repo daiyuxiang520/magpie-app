@@ -52,7 +52,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 开启：原来 isMinifyEnabled=false，classes.dex 32MB + classes2.dex 10MB 全裸打包。
+            // 现在有完整源码，shrink 掉未引用代码 + 混淆，dex 体积大幅下降。
+            // 序列化相关规则见 app/proguard-rules.pro（漏了会在 release 包解析 usage.jsonl 时崩）。
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
         }
     }
