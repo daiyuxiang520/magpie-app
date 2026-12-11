@@ -432,6 +432,11 @@ private fun PanelSkeleton() {
  */
 private fun injectNativeCss(view: WebView) {
     val css = """
+        /* 关掉全部毛玻璃：面板 CSS 里有 12 处 backdrop-filter:blur(...)，
+           Android WebView 每次重绘都要重算模糊（浮层打开/滚动/切页时最明显），
+           是卡顿与闪烁的头号来源。--pop-bg 本身就是 94%~96% 不透明，
+           去掉模糊后视觉差异极小，但绘制成本降到几乎为零。 */
+        *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
         ::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
         html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}
         footer a[href^="http"],.footer a[href^="http"],
