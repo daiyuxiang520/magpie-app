@@ -46,6 +46,9 @@ fun PanelOverviewScreen(nav: NavController) {
     var loading by remember { mutableStateOf(true) }
     /** 正在执行操作的 agent id（行上转圈，防连点）。 */
     var busyAgent by remember { mutableStateOf<String?>(null) }
+    /** 今日用量 + 最近请求（各自独立刷新，互不阻塞）。 */
+    var today by remember { mutableStateOf<RequestStats.Snapshot?>(null) }
+    var recent by remember { mutableStateOf<List<PanelApi.RecentReq>?>(null) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -57,7 +60,23 @@ fun PanelOverviewScreen(nav: NavController) {
         loading = false
     }
 
-    LaunchedEffect(Unit) { load() }
+    suspend fun loadLocal() {
+        // 两个都是文件级读取，串行足够快（增量 + 48KB tail）
+        today = runCatching { RequestStats(nav.context).read() }.getOrNull()
+        recent = PanelApi.recentRequests(nav.context)
+    }
+
+    LaunchedEffect(Unit) {
+        load()
+        loadLocal()
+        // 页面停留时 30s 轻刷新一次（与看门狗同节奏，不额外加压）
+        while (true) {
+            kotlinx.coroutines.delay(30_000)
+            PanelApi.fetchState(nav.context).onSuccess { state = it }
+            runCatching { RequestStats(nav.context).read() }.getOrNull()?.let { today = it }
+            recent = PanelApi.recentRequests(nav.context)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -87,7 +106,7 @@ fun PanelOverviewScreen(nav: NavController) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { scope.launch { load() } }, enabled = !loading) {
+                    IconButton(onClick = { scope.launch { load(); loadLocal() } }, enabled = !loading) {
                         Icon(Icons.Default.Refresh, "刷新")
                     }
                 },
@@ -118,7 +137,7 @@ fun PanelOverviewScreen(nav: NavController) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = "summary") { SummaryCard(s) }
-                item(key = "today") { TodayCard() }
+                item(key = "today") { TodayCard(today) }
                 s.notice?.takeIf { it.isNotBlank() }?.let { n ->
                     item(key = "notice") { NoticeCard(n) }
                 }
@@ -159,6 +178,14 @@ fun PanelOverviewScreen(nav: NavController) {
                         ClientsCard(s.clients)
                     }
                 }
+                item(key = "recentTitle") {
+                    Text(
+                        "最近请求",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                item(key = "recent") { RecentCard(recent) }
                 item(key = "openWeb") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -198,16 +225,9 @@ private fun SummaryCard(s: PanelApi.State) {
     }
 }
 
-/** 今日用量卡：与通知栏同一份增量统计（RequestStats），打开页面时读一次。 */
+/** 今日用量卡：与通知栏同一份增量统计（RequestStats），失败率高/有错误时高亮。 */
 @Composable
-private fun TodayCard() {
-    var today by remember { mutableStateOf<RequestStats.Snapshot?>(null) }
-    val ctx = LocalContext.current
-    LaunchedEffect(Unit) {
-        // RequestStats.read() 内部已在 IO 线程
-        today = runCatching { RequestStats(ctx).read() }.getOrNull()
-    }
-    val snap = today
+private fun TodayCard(snap: RequestStats.Snapshot?) {
     Card(Modifier.fillMaxWidth(), shape = CardShape) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -239,19 +259,109 @@ private fun TodayCard() {
                     MiniCell("入", RequestStats.fmtTok(snap.inTok), Modifier.weight(1f))
                     MiniCell("出", RequestStats.fmtTok(snap.outTok), Modifier.weight(1f))
                 }
-                snap.last?.let { last ->
+                // 模型 TOP3：一眼看出今天的流量构成
+                val top = snap.topModels
+                if (top.isNotEmpty()) {
                     Text(
-                        "最近 " + last.model + " · " + RequestStats.fmtMs(last.ms) + " · " + last.status,
+                        top.joinToString(" · ") { "${it.model} ${it.req}" },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // 有失败时给最近错误（模型/状态码），红色提醒
+                if (snap.fail > 0L) {
+                    val rate = String.format(java.util.Locale.US, "%.1f", snap.fail * 100.0 / snap.req)
+                    snap.lastError?.let { err ->
+                        Text(
+                            "最近错误 ${err.model} ${err.status} · 失败率 $rate%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } ?: Text(
+                        "失败率 $rate%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
         }
     }
 }
+
+/** 最近请求卡：usage.jsonl 尾部，新→旧，失败行红状态码。 */
+@Composable
+private fun RecentCard(list: List<PanelApi.RecentReq>?) {
+    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            when {
+                list == null -> Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }
+                list.isEmpty() -> Text(
+                    "还没有请求记录",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                else -> list.forEach { r ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                r.model.ifBlank { "?" },
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val time = remember(r.t) { shortTime(r.t) }
+                            time?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            RequestStats.fmtMs(r.ms),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            r.status.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.sp,
+                            color = if (r.status in 200..299) MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                }
+            }
+        }
+    }
+}
+
+/** ISO 时间串 → 当天 HH:mm:ss（跨天带 MM-dd）；解析失败返回 null，不显示。 */
+private fun shortTime(raw: String): String? = runCatching {
+    val instant = java.time.Instant.parse(raw)
+    val now = java.time.LocalDate.now()
+    val d = instant.atZone(java.time.ZoneId.systemDefault())
+    val base = d.toLocalTime().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+    if (d.toLocalDate() == now) base else d.toLocalDate().toString().substring(5) + " " + base
+}.getOrNull()
 
 @Composable
 private fun MiniCell(label: String, value: String, mod: Modifier, danger: Boolean = false) {

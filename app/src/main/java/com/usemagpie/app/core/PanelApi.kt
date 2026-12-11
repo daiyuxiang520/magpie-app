@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -140,6 +141,49 @@ object PanelApi {
                     else -> json.decodeFromString<ProvidersResp>(body)
                 }
             }.onFailure { logPanelFailure(it) }
+        }
+
+    // ── 最近请求（读 usage.jsonl 尾部，不走面板 API）──
+
+    /** 一条最近请求的摘要。 */
+    @Serializable
+    data class RecentReq(
+        val t: String = "",
+        val model: String = "",
+        val provider: String = "",
+        val ms: Long = 0,
+        val status: Int = 0,
+    )
+
+    /**
+     * 读 usage.jsonl 尾部最近 [max] 条请求（新的在前）。
+     * 只回看尾部 48KB，够覆盖几十条；半行丢弃（尾部残行本来就不完整）。
+     * 全部 IO 在 Dispatchers.IO；读失败返回空列表，调用方按「暂无」展示。
+     */
+    suspend fun recentRequests(ctx: Context, max: Int = 15): List<RecentReq> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val f = GatewayManager.get(ctx).usageFile()
+                if (!f.exists()) return@runCatching emptyList()
+                val tail = 48L * 1024
+                val len = f.length()
+                val start = if (len > tail) len - tail else 0L
+                val text = RandomAccessFile(f, "r").use { raf ->
+                    raf.seek(start)
+                    val buf = ByteArray((len - start).toInt())
+                    raf.readFully(buf)
+                    String(buf, Charsets.UTF_8)
+                }
+                // 首行可能是半行：从第一个换行后开始
+                val clean = if (start > 0) text.substringAfter('\n', "") else text
+                val rows = ArrayList<RecentReq>(max)
+                clean.lineSequence().forEach { line ->
+                    if (rows.size >= max) return@forEach
+                    if (line.isBlank()) return@forEach
+                    runCatching { json.decodeFromString<RecentReq>(line) }.getOrNull()?.let { rows.add(it) }
+                }
+                rows.asReversed() // 文件是追加写，行序旧→新；展示要新→旧
+            }.getOrDefault(emptyList())
         }
 
     private fun Result<Pair<Int, String>>.mapBodyKeys(): Result<KeysResp> = runCatching {
