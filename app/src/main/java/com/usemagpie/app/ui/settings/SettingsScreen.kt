@@ -668,11 +668,17 @@ private fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Coro
                         busy = true
                         scope.launch {
                             val r = withContext(Dispatchers.IO) { ConfigBackup.importFrom(ctx, target) }
+                            // 导入只是改了磁盘：网关的渠道表/密钥/面板 key 都是启动时读进内存的，
+                            // 网关在跑就必须让它按新配置重启，否则下一次面板保存会把导入的配置写回去。
+                            val restarted = r.ok && ConfigBackup.restartGatewayIfRunning(ctx)
                             busy = false
                             pendingImport = null
                             snackbar.showSnackbar(
-                                if (r.ok) ctx.getString(R.string.backup_import_ok, r.summary())
-                                else importFailText(ctx, r),
+                                when {
+                                    !r.ok -> importFailText(ctx, r)
+                                    restarted -> ctx.getString(R.string.backup_import_ok_restarted, r.summary())
+                                    else -> ctx.getString(R.string.backup_import_ok, r.summary())
+                                },
                             )
                         }
                     },

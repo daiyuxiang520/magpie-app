@@ -16,7 +16,8 @@
     <string name="backup_cancel">取消</string>
     <string name="backup_export_ok">%1$s</string>
     <string name="backup_export_fail">导出失败：%1$s</string>
-    <string name="backup_import_ok">%1$s；重启网关后生效</string>
+    <string name="backup_import_ok">%1$s；网关未运行，下次启动时生效</string>
+    <string name="backup_import_ok_restarted">%1$s；网关已按新配置重启</string>
     <string name="backup_import_schema">备份文件版本不支持：%1$s</string>
     <string name="backup_import_parse">备份文件解析失败：%1$s</string>
     <string name="backup_import_io">读取文件失败：%1$s</string>

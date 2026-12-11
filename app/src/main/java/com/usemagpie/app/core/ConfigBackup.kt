@@ -1,9 +1,11 @@
 package com.usemagpie.app.core
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -56,11 +58,13 @@ object ConfigBackup {
         val providersUpdated: Int = 0,
         val callerKeysAdded: Int = 0,
         val webKeyRestored: Boolean = false,
+        /** 有改动落到磁盘、需要网关重启才会生效（端口/渠道/webKey/行为开关）。 */
+        val restartNeeded: Boolean = false,
     ) {
         /** 导入成功后给用户的一句话。 */
         fun summary(): String =
             "已导入：设置 $settingsApplied 项 · 渠道 $providersAdded 新增/$providersUpdated 更新 · " +
-                "网关密钥 $callerKeysAdded 条" + if (webKeyRestored) "；面板 key 重启 App 后生效" else ""
+                "网关密钥 $callerKeysAdded 条"
     }
 
     // ── 导出 ──
@@ -82,9 +86,11 @@ object ConfigBackup {
                 put("gatewayPort", s.gatewayPort)
                 put("autoStart", s.autoStart)
                 put("allowLan", s.allowLan)
-                put("webKey", s.webKey)
-                put("gatewayKey", s.gatewayKey)
-                put("feedUrl", s.feedUrl)
+                // 空值一律不写字段：导入端是「缺字段就跳过」，写个空串会在导入时把
+                // 用户后来填的 key / 更新源洗成空（备份比现在旧时尤其明显）。
+                if (s.webKey.isNotBlank()) put("webKey", s.webKey)
+                if (s.gatewayKey.isNotBlank()) put("gatewayKey", s.gatewayKey)
+                if (s.feedUrl.isNotBlank()) put("feedUrl", s.feedUrl)
                 put("batterySaver", s.batterySaver)
             },
         )
@@ -157,18 +163,25 @@ object ConfigBackup {
         val js = root.optJSONObject("settings")
         var n = 0
         if (js != null) {
-            if (js.has("panelPort")) { st.setPanelPort(js.optInt("panelPort", cur.panelPort)); n++ }
-            if (js.has("gatewayPort")) { st.setGatewayPort(js.optInt("gatewayPort", cur.gatewayPort)); n++ }
-            if (st.state.value.panelPort == st.state.value.gatewayPort) {
-                // 备份里两个端口撞了：退回导入前的值，别让网关起不来
-                st.setPanelPort(cur.panelPort)
-                st.setGatewayPort(cur.gatewayPort)
+            // 端口：整体校验，撞了就这对端口一个都不落地 —— 保持导入前的原值（不是默认值）
+            if (js.has("panelPort") || js.has("gatewayPort")) {
+                val pp = if (js.has("panelPort")) js.optInt("panelPort", cur.panelPort) else cur.panelPort
+                val gp = if (js.has("gatewayPort")) js.optInt("gatewayPort", cur.gatewayPort) else cur.gatewayPort
+                if (pp == gp) {
+                    LogBus.emit("[backup] 备份里 panelPort == gatewayPort ($pp)，端口保持原值")
+                } else {
+                    if (pp != cur.panelPort) { st.setPanelPort(pp); n++ }
+                    if (gp != cur.gatewayPort) { st.setGatewayPort(gp); n++ }
+                }
             }
-            if (js.has("autoStart")) { st.setAutoStart(js.optBoolean("autoStart", cur.autoStart)); n++ }
-            if (js.has("allowLan")) { st.setAllowLan(js.optBoolean("allowLan", cur.allowLan)); n++ }
-            if (js.has("feedUrl")) { st.setFeedUrl(js.optString("feedUrl", cur.feedUrl)); n++ }
-            if (js.has("gatewayKey")) { st.setGatewayKey(js.optString("gatewayKey", "")); n++ }
-            if (js.has("batterySaver")) { st.setBatterySaver(js.optBoolean("batterySaver", cur.batterySaver)); n++ }
+            if (js.has("autoStart")) { val v = js.optBoolean("autoStart", cur.autoStart); if (v != cur.autoStart) { st.setAutoStart(v); n++ } }
+            if (js.has("allowLan")) { val v = js.optBoolean("allowLan", cur.allowLan); if (v != cur.allowLan) { st.setAllowLan(v); n++ } }
+            if (js.has("batterySaver")) { val v = js.optBoolean("batterySaver", cur.batterySaver); if (v != cur.batterySaver) { st.setBatterySaver(v); n++ } }
+            // 字符串字段：空串等同于「备份里没有」，绝不拿空串覆盖本机有效值
+            val gwKey = js.optString("gatewayKey", "").trim()
+            if (gwKey.isNotBlank() && gwKey != cur.gatewayKey) { st.setGatewayKey(gwKey); n++ }
+            val feed = js.optString("feedUrl", "").trim()
+            if (feed.isNotBlank() && feed != cur.feedUrl) { st.setFeedUrl(feed); n++ }
         }
 
         // 2) 渠道：按 id 合并，本机独有的保留
@@ -187,6 +200,7 @@ object ConfigBackup {
             providersUpdated = updated,
             callerKeysAdded = keysAdded,
             webKeyRestored = webKeyRestored,
+            restartNeeded = n > 0 || added + updated > 0 || keysAdded > 0 || webKeyRestored,
         )
     }
 
@@ -230,14 +244,19 @@ object ConfigBackup {
                 byId[id] = arr.getJSONObject(arr.length() - 1)
                 added++
             } else {
-                PROVIDER_FIELDS.forEach { k -> if (p.has(k)) exist.put(k, p.get(k)) }
-                updated++
+                // 只覆盖「备份里真的有值」的字段：备份里 key 是空串/JSON null 时，
+                // 本机已经填好的有效 key 必须保留，否则一次导入就把渠道打废。
+                val wrote = PROVIDER_FIELDS.count { k -> copyField(p, exist, k) }
+                if (wrote > 0) updated++
             }
         }
         return try {
             f.parentFile?.mkdirs()
             root.put("providers", arr)
-            f.writeText(root.toString(2))
+            // 原子写：网关同时在跑时，先写 .tmp 再 rename，避免读到半个文件把它当成空配置
+            val tmp = File(f.parentFile, "${f.name}.import.tmp")
+            tmp.writeText(root.toString(2))
+            if (!tmp.renameTo(f)) { f.writeText(root.toString(2)); tmp.delete() }
             added to updated
         } catch (_: Exception) {
             0 to 0
@@ -260,6 +279,45 @@ object ConfigBackup {
             }
         }
         return n
+    }
+
+    /**
+     * 把字段从备份拷到本机 provider 上；空值/JSON null 直接跳过（返回 false）。
+     * 这也是「备份里渠道 key 为空不许覆盖本机 key」的唯一实现点。
+     */
+    private fun copyField(src: JSONObject, dst: JSONObject, key: String): Boolean {
+        if (!src.has(key)) return false
+        val v = src.opt(key)
+        if (v == null || v == JSONObject.NULL) return false
+        if (v is String && v.isBlank()) return false
+        dst.put(key, v)
+        return true
+    }
+
+    /**
+     * 导入后让网关按磁盘上的新配置重启。
+     *
+     * 为什么需要：providers.json / caller-keys.json 只在网关进程启动时读进内存，
+     * MAGPIE_WEB_KEY 也是启动时注入的。只提示「重启 App」的话，用户下一次打开面板
+     * 会拿到旧 key（面板 401），而网关内存里还是旧的渠道表 —— 再点一下保存就把我们
+     * 刚导入的 providers.json 覆盖回去。
+     * 走 ACTION_RESTART（与通知栏「重启」同一个动作），未运行则什么都不做。
+     */
+    fun restartGatewayIfRunning(ctx: Context): Boolean {
+        val running = try {
+            val gm = GatewayManager.get(ctx)
+            // status 由看门狗刷新，可能滞后；进程句柄活着也算在跑
+            gm.status.value.running || gm.isProcessAlive()
+        } catch (_: Exception) {
+            false
+        }
+        if (!running) return false
+        return try {
+            ctx.startService(Intent(ctx, GatewayService::class.java).setAction(GatewayService.ACTION_RESTART))
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** 直接写 SharedPreferences；返回是否真的改了值。 */
