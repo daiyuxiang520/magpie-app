@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.usemagpie.app.core.PanelApi
+import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.core.RequestStats
 import kotlinx.coroutines.launch
 
@@ -139,7 +140,7 @@ fun PanelOverviewScreen(nav: NavController) {
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item(key = "summary") { SummaryCard(s) }
+                item(key = "summary") { SummaryCard(s, active) }
                 item(key = "today") { TodayCard(today) }
                 s.notice?.takeIf { it.isNotBlank() }?.let { n ->
                     item(key = "notice") { NoticeCard(n) }
@@ -216,12 +217,14 @@ fun PanelOverviewScreen(nav: NavController) {
 }
 
 @Composable
-private fun SummaryCard(s: PanelApi.State) {
-    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+private fun SummaryCard(s: PanelApi.State, active: List<PanelApi.ActiveClient>?) {
+    MagpieCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             SummaryCell("服务模型", s.served.toString(), Modifier.weight(1f))
             SummaryCell("Agent", s.agents.size.toString(), Modifier.weight(1f))
-            SummaryCell("请求方", s.clients.size.toString(), Modifier.weight(1f))
+            // 不用 state.clients.size（118 是「历史认识过的所有 client」，会误导）；
+            // 这里给最近真在用的活跃客户端数量。
+            SummaryCell("活跃客户端", active?.size?.toString() ?: "—", Modifier.weight(1f))
         }
     }
 }
@@ -229,7 +232,7 @@ private fun SummaryCard(s: PanelApi.State) {
 /** 今日用量卡：与通知栏同一份增量统计（RequestStats），失败率高/有错误时高亮。 */
 @Composable
 private fun TodayCard(snap: RequestStats.Snapshot?) {
-    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+    MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -296,59 +299,86 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
 /** 最近请求卡：usage.jsonl 尾部，新→旧，失败行红状态码。 */
 @Composable
 private fun RecentCard(list: List<PanelApi.RecentReq>?) {
-    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+    // 默认只露 4 条：最近请求是最长的卡，整屏被它占满就没法看别的了。
+    var expanded by remember { mutableStateOf(false) }
+    val all = list.orEmpty()
+    val shown = if (expanded) all else all.take(4)
+    MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             when {
                 list == null -> Row(
                     Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.Center,
                 ) { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }
-                list.isEmpty() -> Text(
+                all.isEmpty() -> Text(
                     "还没有请求记录",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp),
                 )
-                else -> list.forEach { r ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                r.model.ifBlank { "?" },
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val time = remember(r.t) { shortTime(r.t) }
-                            time?.let {
+                else -> {
+                    shown.forEachIndexed { i, r ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    it,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    r.model.ifBlank { "?" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                val time = remember(r.t) { shortTime(r.t) }
+                                time?.let {
+                                    Text(
+                                        it,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                RequestStats.fmtMs(r.ms),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                r.status.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                color = if (r.status in 200..299) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.error,
+                            )
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            RequestStats.fmtMs(r.ms),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            r.status.toString(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
-                            color = if (r.status in 200..299) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.error,
-                        )
+                        if (i != shown.lastIndex) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    // 折叠/展开：超过 4 条才给按钮
+                    if (all.size > 4) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        TextButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.fillMaxWidth().height(34.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                        ) {
+                            Text(
+                                if (expanded) "收起" else "展开全部 ${all.size} 条",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Icon(
+                                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                null,
+                                Modifier.size(14.dp),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -387,7 +417,7 @@ private fun MiniCell(label: String, value: String, mod: Modifier, danger: Boolea
 /** 活跃请求方：谁真的在用这个网关（来自最近请求聚合，随使用变化）。 */
 @Composable
 private fun ActiveClientsCard(list: List<PanelApi.ActiveClient>?) {
-    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+    MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             when {
                 list == null -> Row(
@@ -487,7 +517,7 @@ private fun NoticeCard(text: String) {
 private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Unit) {
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), shape = CardShape) {
+    MagpieCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

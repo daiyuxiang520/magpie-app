@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.usemagpie.app.core.PanelApi
+import com.usemagpie.app.ui.theme.MagpieCard
 import kotlinx.coroutines.launch
 
 private val KeysCardShape = RoundedCornerShape(18.dp)
@@ -225,7 +226,7 @@ fun PanelKeysScreen(nav: NavController) {
 @Composable
 private fun KeyRowView(k: PanelApi.KeyRow, busy: Boolean, onMenu: (String) -> Unit) {
     var menuOpen by remember { mutableStateOf(false) }
-    Card(Modifier.fillMaxWidth(), shape = KeysCardShape) {
+    MagpieCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

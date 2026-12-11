@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.ui.theme.MagpieCard
 
 /** Agent 接入信息：默认收起（首页更短），展开后默认掩码，点「显示」才看完整密钥。 */
 @Composable
@@ -67,7 +68,7 @@ internal fun GatewayKeyCard(ui: HomeUi) {
     var expanded by remember { mutableStateOf(false) }
     var examplesOpen by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth(), shape = CardShape) {
+    MagpieCard(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 Modifier.fillMaxWidth().clickable { expanded = !expanded },
@@ -201,7 +202,7 @@ internal fun EntryList(nav: NavController, ui: HomeUi) {
         Entry("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart, "usage"),
         Entry("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article, "log"),
     )
-    Card(modifier = Modifier.fillMaxWidth(), shape = CardShape) {
+    MagpieCard(modifier = Modifier.fillMaxWidth()) {
         Column {
             items.forEachIndexed { i, e ->
                 if (i > 0) {

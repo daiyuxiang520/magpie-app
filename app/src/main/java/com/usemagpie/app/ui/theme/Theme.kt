@@ -42,6 +42,14 @@ private val DarkColors = darkColorScheme(
     onSurface = Color(0xFFE6E8EE),
     surfaceVariant = SurfaceDark2,
     onSurfaceVariant = Color(0xFFB4BCCB),
+    // 补齐 M3 的全部容器色：原来只定义了 Highest，Card 默认取 surfaceContainerLow
+    // 会落回 Material3 基准调色板的紫灰，深色下偏冷、浅色下就是那个发闷的蓝灰。
+    surfaceDim = BgDark,
+    surfaceBright = Color(0xFF2A303C),
+    surfaceContainerLowest = Color(0xFF0E1116),
+    surfaceContainerLow = SurfaceDark,
+    surfaceContainer = SurfaceDark2,
+    surfaceContainerHigh = Color(0xFF2A303C),
     surfaceContainerHighest = Color(0xFF2C3341),
     outline = Color(0xFF3A4252),
     outlineVariant = Color(0xFF2A3140),
@@ -66,6 +74,13 @@ private val LightColors = lightColorScheme(
     onSurface = Color(0xFF1A1D24),
     surfaceVariant = Color(0xFFEDEFF3),
     onSurfaceVariant = Color(0xFF4A5261),
+    // 同深色：补齐容器色，浅色主题下卡片要「白底 + 细边框」，不要 M3 默认的蓝灰块
+    surfaceDim = Color(0xFFE9ECF1),
+    surfaceBright = Color.White,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFFAFBFC),
+    surfaceContainerHigh = Color(0xFFF4F6F9),
     surfaceContainerHighest = Color(0xFFE4E8EF),
     outline = Color(0xFFC9CFD9),
     outlineVariant = Color(0xFFE0E4EA),

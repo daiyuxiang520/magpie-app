@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.usemagpie.app.core.PanelApi
+import com.usemagpie.app.ui.theme.MagpieCard
 import kotlinx.coroutines.launch
 
 private val ProvCardShape = RoundedCornerShape(18.dp)
@@ -109,7 +110,7 @@ fun PanelProvidersScreen(nav: NavController) {
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(list, key = { it.id }) { p ->
-                            Card(Modifier.fillMaxWidth(), shape = ProvCardShape) {
+                            MagpieCard(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
