@@ -104,6 +104,44 @@ object PanelApi {
         val secret: String? = null,
     )
 
+    // ── 供应商（GET /api/providers，阶段 4）──
+
+    /** /api/providers 响应（只取列表页要的字段，presets 等大对象忽略）。 */
+    @Serializable
+    data class ProvidersResp(
+        val providers: List<Provider> = emptyList(),
+    )
+
+    @Serializable
+    data class Provider(
+        val id: String = "",
+        val name: String = "",
+        val icon: String = "",
+        /** preset id（官方预设 / custom）。 */
+        val preset: String = "",
+        /** 主地址。 */
+        val host: String = "",
+        /** 计费方式（plan / payg / mixed）。 */
+        @SerialName("billingKind") val billingKind: String? = null,
+        /** 该供应商是否本地/局域网（不脱敏）。 */
+        val unredacted: Boolean = false,
+    )
+
+    /** 拉供应商列表。 */
+    suspend fun fetchProviders(ctx: Context): Result<ProvidersResp> =
+        runCatching { exec(ctx, "/api/providers") }.run {
+            runCatching {
+                val (code, body) = getOrThrow()
+                when {
+                    code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+                    code !in 200..299 -> throw IllegalStateException(
+                        body.lineSequence().firstOrNull()?.take(120) ?: "面板返回 HTTP $code",
+                    )
+                    else -> json.decodeFromString<ProvidersResp>(body)
+                }
+            }.onFailure { logPanelFailure(it) }
+        }
+
     private fun Result<Pair<Int, String>>.mapBodyKeys(): Result<KeysResp> = runCatching {
         val (code, body) = getOrThrow()
         when {

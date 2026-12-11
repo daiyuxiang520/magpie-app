@@ -29,6 +29,7 @@ import com.usemagpie.app.ui.home.HomeScreen
 import com.usemagpie.app.ui.log.LogScreen
 import com.usemagpie.app.ui.panel.PanelKeysScreen
 import com.usemagpie.app.ui.panel.PanelOverviewScreen
+import com.usemagpie.app.ui.panel.PanelProvidersScreen
 import com.usemagpie.app.ui.panel.PanelScreen
 import com.usemagpie.app.ui.providers.ProvidersScreen
 import com.usemagpie.app.ui.settings.SettingsScreen
@@ -132,6 +133,7 @@ private fun AppRoot(navAsk: MutableState<NavAsk?>) {
                 composable(MainActivity.PAGE_PANEL) { PanelScreen(nav) }
                 composable("panelNative") { PanelOverviewScreen(nav) }
                 composable("panelKeys") { PanelKeysScreen(nav) }
+                composable("panelProviders") { PanelProvidersScreen(nav) }
                 composable("providers") { ProvidersScreen(nav) }
                 composable("usage") { UsageScreen(nav) }
                 composable("failures") { FailuresScreen(nav) }

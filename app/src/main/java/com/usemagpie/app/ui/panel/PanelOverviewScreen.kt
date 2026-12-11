@@ -138,7 +138,12 @@ fun PanelOverviewScreen(nav: NavController) {
                             onClick = { nav.navigate("panelKeys") },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("网关密钥") }
+                        ) { Text("密钥") }
+                        OutlinedButton(
+                            onClick = { nav.navigate("panelProviders") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("供应商") }
                         OutlinedButton(
                             onClick = { nav.navigate("panel") },
                             modifier = Modifier.weight(1f),
