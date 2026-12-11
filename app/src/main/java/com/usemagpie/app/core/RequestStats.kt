@@ -328,6 +328,19 @@ class RequestStats(private val usageFile: File) {
         private fun bigTrim(d: Double): String =
             if (d >= 100.0) String.format(Locale.US, "%.0f", d) else String.format(Locale.US, "%.1f", d)
 
+        /**
+         * 单次请求耗时：820ms / 41.0s / 1m22s / 1h02m。
+         * 原先直接拼 `${ms}ms`，41 秒会显示成 41034ms，通知里挤爆一行。
+         */
+        fun fmtMs(ms: Long): String = when {
+            ms <= 0L -> "0ms"
+            ms < 1_000L -> "${ms}ms"
+            ms < 59_950L -> String.format(Locale.US, "%.1fs", ms / 1000.0) // 59.95s 以下才带一位小数
+            ms < 60_000L -> "1m00s"                                            // 避免四舍五入成 "60.0s"
+            ms < 3_600_000L -> "${ms / 60_000L}m" + String.format(Locale.US, "%02ds", (ms % 60_000L) / 1000L)
+            else -> "${ms / 3_600_000L}h" + String.format(Locale.US, "%02dm", (ms % 3_600_000L) / 60_000L)
+        }
+
         /** 运行时长：3h12m / 12m / 45s / 2d3h。 */
         fun fmtDur(ms: Long): String {
             if (ms <= 0) return "0m"
