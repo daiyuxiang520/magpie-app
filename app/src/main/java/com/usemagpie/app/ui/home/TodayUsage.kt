@@ -2,6 +2,7 @@ package com.usemagpie.app.ui.home
 
 import android.content.Context
 import com.usemagpie.app.core.GatewayManager
+import com.usemagpie.app.core.UsageTail
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -25,64 +26,43 @@ internal object TodayUsage {
     private val statusRe = Regex("\"status\"\\s*:\\s*(-?\\d+)")
 
     private var day: LocalDate? = null
-    private var offset = 0L
     private var req = 0
     private var fail = 0
+
+    /** 增量读核心；首页和用量页共用同一套 offset/半行/轮转逻辑。 */
+    private var tail: UsageTail? = null
+    private var tailPath: String? = null
 
     @Synchronized
     fun read(ctx: Context): Today {
         val zone = runCatching { ZoneId.systemDefault() }.getOrNull() ?: return Today(req, fail)
         val today = runCatching { LocalDate.now(zone) }.getOrNull() ?: return Today(req, fail)
 
-        // 跨天：清零重新统计（offset 也归零，因为「今天」的判定变了）
+        // 跨天：清零重新统计，offset 也归零（「今天」的判定变了，今天的行可能在文件任意位置）
         if (day != today) {
             day = today
-            offset = 0L
             req = 0
             fail = 0
+            tail?.reset()
         }
 
         val f = runCatching { GatewayManager.get(ctx).usageFile() }.getOrNull()
-        if (f != null && f.isFile) runCatching { consume(f, today, zone) }
-        return Today(req, fail)
-    }
-
-    private fun consume(f: File, today: LocalDate, zone: ZoneId) {
-        val len = f.length()
-        if (len < offset) offset = 0L          // 文件被截断/轮转
-        if (len <= offset) return
-
-        // 单次最多读 1 MiB：落后很多时分几次追上，避免一次性吃掉内存
-        val want = (len - offset).coerceAtMost(1L shl 20).toInt()
-        val bytes = f.inputStream().use { ins ->
-            ins.channel.position(offset)
-            val buf = ByteArray(want)
-            var n = 0
-            while (n < want) {
-                val r = ins.read(buf, n, want - n)
-                if (r <= 0) break
-                n += r
+        if (f != null && f.isFile) {
+            val path = f.absolutePath
+            val t = tail?.takeIf { tailPath == path }
+                ?: UsageTail(f, 0L, MAX_CHUNK_BYTES).also { tail = it; tailPath = path }
+            runCatching {
+                t.poll { line ->
+                    val ts = timeRe.find(line)?.groupValues?.get(1) ?: return@poll
+                    val d = localDate(ts, zone) ?: return@poll
+                    if (d != today) return@poll
+                    req++
+                    val status = statusRe.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 200
+                    if (status !in 200..299) fail++
+                }
             }
-            buf.copyOf(n)
         }
-        if (bytes.isEmpty()) return
-
-        val text = String(bytes, Charsets.UTF_8)
-        // 只消费以换行结尾的完整行；半行等下次补齐再读
-        val cut = text.lastIndexOf('\n')
-        if (cut < 0) return
-        val complete = text.substring(0, cut + 1)
-        offset += complete.toByteArray(Charsets.UTF_8).size
-
-        complete.lineSequence().forEach { line ->
-            if (line.isBlank()) return@forEach
-            val t = timeRe.find(line)?.groupValues?.get(1) ?: return@forEach
-            val d = localDate(t, zone) ?: return@forEach
-            if (d != today) return@forEach
-            req++
-            val status = statusRe.find(line)?.groupValues?.get(1)?.toIntOrNull() ?: 200
-            if (status !in 200..299) fail++
-        }
+        return Today(req, fail)
     }
 
     private fun localDate(raw: String, zone: ZoneId): LocalDate? = try {
@@ -94,4 +74,7 @@ internal object TodayUsage {
             null
         }
     }
+
+    /** 单次最多读 1 MiB：落后很多时分几次追上，避免一次性吃掉内存。 */
+    private const val MAX_CHUNK_BYTES = 1L shl 20
 }

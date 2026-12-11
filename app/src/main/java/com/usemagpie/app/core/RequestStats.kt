@@ -90,9 +90,10 @@ class RequestStats(private val usageFile: File) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val lock = Any()
 
-    private var inited = false
-    private var offset = 0L
-    private var pending = EMPTY
+    /** 增量读核心（offset / 半行 / 轮转检测都在里面）。首轮只回看尾部 [TAIL_BYTES]。 */
+    private val tail = UsageTail(usageFile, TAIL_BYTES, MAX_CHUNK_BYTES)
+
+    private var firstPoll = true
     private var day: LocalDate = LocalDate.now()
 
     private var req = 0L
@@ -133,68 +134,23 @@ class RequestStats(private val usageFile: File) {
         val today = LocalDate.now(zone)
         if (today != day) resetDay(today) // 跨天：今日计数清零（服务常驻时也会走到）
 
-        val f: File = usageFile
-        if (!f.exists()) {
-            offset = 0L
-            pending = EMPTY
-            inited = false
-            return snapshot(0L)
+        if (firstPoll) {
+            // 首轮从尾部回看时，今日计数可能是近似值，把这个事实带到 Snapshot 里
+            tailFirst = usageFile.exists() && usageFile.length() > TAIL_BYTES
+            firstPoll = false
         }
 
-        val len = f.length()
-        if (inited && len < offset) {
-            // 文件被截断或轮转：旧 offset 和已累计的今日聚合都失效，一起重置
-            offset = 0L
-            pending = EMPTY
-            inited = false
+        val n = tail.poll { line -> handleLine(line, zone) }
+        if (n < 0) {
+            // 读失败：沿用上一次快照，绝不把半轮结果当成完整结果
+            return lastSnapshot ?: snapshot(0L)
+        }
+        if (tail.consumeRotated()) {
+            // 文件被截断或轮转：已累计的今日聚合全部失效
             resetDay(day)
             last = null
         }
-        if (!inited) {
-            offset = if (len > TAIL_BYTES) len - TAIL_BYTES else 0L
-            tailFirst = true
-            inited = true
-        }
-        if (len > offset) {
-            var pos = offset
-            try {
-                RandomAccessFile(f, "r").use { raf ->
-                    while (pos < len) {
-                        val want = minOf(len - pos, MAX_CHUNK_BYTES).toInt()
-                        if (want <= 0) break
-                        val buf = ByteArray(want)
-                        raf.seek(pos)
-                        raf.readFully(buf)
-                        pos += want
-                        feed(buf, zone)
-                    }
-                }
-                offset = pos
-            } catch (_: Exception) {
-                // 读失败：offset 不变，下一轮重试同一段
-            }
-        }
-        return snapshot(len)
-    }
-
-    /** 把一批字节切成行喂给 [handleLine]，不完整的尾巴留到下一轮。 */
-    private fun feed(data: ByteArray, zone: ZoneId) {
-        val all = if (pending.isEmpty()) data else pending + data
-        var start = 0
-        var i = 0
-        while (i < all.size) {
-            if (all[i] == NEWLINE) {
-                if (i > start) {
-                    val line = String(all, start, i - start, Charsets.UTF_8).trimEnd('\r')
-                    if (line.isNotBlank()) handleLine(line, zone)
-                }
-                start = i + 1
-            }
-            i++
-        }
-        pending = if (start < all.size) all.copyOfRange(start, all.size) else EMPTY
-        // 单行异常超长（例如日志被截断破坏）：直接丢弃，避免 pending 无限增长
-        if (pending.size > MAX_PENDING_BYTES) pending = EMPTY
+        return snapshot(if (usageFile.exists()) usageFile.length() else 0L)
     }
 
     private fun handleLine(line: String, zone: ZoneId) {
@@ -307,12 +263,6 @@ class RequestStats(private val usageFile: File) {
 
         /** 单轮最多读 4MB 增量。 */
         private const val MAX_CHUNK_BYTES = 4L * 1024 * 1024
-
-        /** 未闭合单行的上限，超过视为坏数据丢弃。 */
-        private const val MAX_PENDING_BYTES = 8 * 1024 * 1024
-
-        private val EMPTY = ByteArray(0)
-        private const val NEWLINE = 10.toByte() // '\n'
 
         private val PLAIN_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 

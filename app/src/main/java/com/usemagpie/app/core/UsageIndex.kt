@@ -89,10 +89,8 @@ object UsageIndex {
     private val lock = Any()
     private val dayFmt = DateTimeFormatter.ofPattern("MM-dd")
 
-    private var inited = false
-    private var offset = 0L
-    private var pending = ByteArray(0)
-    private var indexedPath: String? = null
+    private var tail: UsageTail? = null
+    private var tailPath: String? = null
     /** key 用 LocalDate，避免跨年 MM-dd 撞车。 */
     private val daily = LinkedHashMap<LocalDate, DayAgg>(64)
 
@@ -110,10 +108,9 @@ object UsageIndex {
     /** 丢弃 offset 与全部聚合，下次调用从头重建。 */
     fun invalidate() {
         synchronized(lock) {
-            inited = false
-            offset = 0L
-            pending = ByteArray(0)
-            indexedPath = null
+            tail?.reset()
+            tail = null
+            tailPath = null
             daily.clear()
         }
     }
@@ -124,75 +121,32 @@ object UsageIndex {
             build(days)
         }
 
-    /** 增量刷新：只读新增字节，先解到 delta，整体成功再合并进 daily 并推进 offset。 */
+    /** 增量刷新：只读新增字节，先解到 delta，整轮成功才合并进 daily。 */
     private fun refresh(f: File) {
         val zone = ZoneId.systemDefault()
+        val path = f.absolutePath
+
+        // 换文件（重装/换 HOME）或首次调用 → 新建 tail；首轮从 0 全量读，要覆盖 days 历史
+        val t = tail?.takeIf { tailPath == path }
+            ?: UsageTail(f, 0L, MAX_CHUNK_BYTES).also { tail = it; tailPath = path }
+
         if (!f.exists()) {
-            inited = false; offset = 0L; pending = ByteArray(0); indexedPath = null
+            t.reset()
             daily.clear()
             return
         }
-        val path = f.absolutePath
-        val len = f.length()
-        if (inited && (path != indexedPath || len < offset)) {
-            // 轮转/截断/换文件：旧 offset 和聚合全作废
-            offset = 0L; pending = ByteArray(0); daily.clear(); inited = false
+        if (t.consumeRotated()) {
+            // 轮转/截断：旧聚合全作废（offset 已由 tail 自己重置）
+            daily.clear()
         }
-        indexedPath = path
-        if (!inited) {
-            offset = 0L                 // 首次全量：要覆盖 days 历史，不能像通知那样只 tail
-            pending = ByteArray(0)
-            inited = true
-        }
-        if (len <= offset) return
 
         val delta = LinkedHashMap<LocalDate, DayAgg>()
-        var curPending = pending
-        var pos = offset
-        var readOk = false
-        try {
-            RandomAccessFile(f, "r").use { raf ->
-                raf.seek(pos)
-                val buf = ByteArray(MAX_CHUNK_BYTES)
-                while (pos < len) {
-                    val want = minOf(len - pos, MAX_CHUNK_BYTES.toLong()).toInt()
-                    val n = raf.read(buf, 0, want)
-                    if (n <= 0) break
-                    curPending = feed(buf, n, zone, delta, curPending)
-                    pos += n
-                }
-            }
-            readOk = true
-        } catch (_: Exception) {
-            // 读失败：delta 与 pending 都不提交，下一轮从原 offset 重试
+        val n = t.poll { line -> acceptLine(line, zone, delta) }
+        if (n < 0) {
+            // 读失败：delta 整块丢弃，offset 未推进，下一轮从原位置重试
+            return
         }
-        if (readOk) {
-            for ((d, a) in delta) daily.getOrPut(d) { DayAgg() }.merge(a)
-            pending = curPending
-            offset = pos
-        }
-    }
-
-    /** 切行喂给 target；不完整尾巴作为新 pending 返回，下一轮拼回。 */
-    private fun feed(
-        data: ByteArray, size: Int, zone: ZoneId,
-        target: MutableMap<LocalDate, DayAgg>, pendingIn: ByteArray,
-    ): ByteArray {
-        val all = if (pendingIn.isEmpty()) data.copyOf(size) else pendingIn + data.copyOf(size)
-        var start = 0
-        var i = 0
-        while (i < all.size) {
-            if (all[i] == NEWLINE) {
-                if (i > start) {
-                    val line = String(all, start, i - start, Charsets.UTF_8).trimEnd('\r')
-                    if (line.isNotBlank()) acceptLine(line, zone, target)
-                }
-                start = i + 1
-            }
-            i++
-        }
-        val rest = if (start < all.size) all.copyOfRange(start, all.size) else ByteArray(0)
-        return if (rest.size > MAX_PENDING_BYTES) ByteArray(0) else rest // 坏数据兜底
+        for ((d, a) in delta) daily.getOrPut(d) { DayAgg() }.merge(a)
     }
 
     private fun acceptLine(line: String, zone: ZoneId, target: MutableMap<LocalDate, DayAgg>) {
@@ -263,7 +217,5 @@ object UsageIndex {
         )
     }
 
-    private const val MAX_CHUNK_BYTES = 4 * 1024 * 1024
-    private const val MAX_PENDING_BYTES = 8 * 1024 * 1024
-    private val NEWLINE: Byte = 10
+    private const val MAX_CHUNK_BYTES = 4L * 1024 * 1024
 }
