@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -42,6 +43,12 @@ private val Gap = 12.dp
 @Composable
 fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+
+    // 只在页面 RESUMED 时轮询：切后台/息屏立即停，回前台先刷一次再续 2.5s 节奏。
+    LifecycleResumeEffect(Unit) {
+        vm.startPolling()
+        onPauseOrDispose { vm.stopPolling() }
+    }
 
     Scaffold(
         topBar = {

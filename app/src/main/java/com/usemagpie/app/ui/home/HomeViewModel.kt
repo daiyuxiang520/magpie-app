@@ -12,6 +12,7 @@ import com.usemagpie.app.core.Providers
 import com.usemagpie.app.core.Settings
 import com.usemagpie.app.core.UpdateChecker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -70,17 +71,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     /** 串行化刷新：轮询循环和「启动/停止/重启」会同时要快照，避免两个探测互相踩。 */
     private val refreshLock = Mutex()
 
+    /** 首页可见时的轮询任务。切后台（STOPPED）就取消，回前台再起，避免后台空转耗电。 */
+    private var pollJob: Job? = null
+
     init {
         viewModelScope.launch {
             gm.status.collect { st -> _ui.value = _ui.value.copy(status = st) }
         }
-        viewModelScope.launch {
-            while (isActive) {
-                refresh()
-                delay(2500)
-            }
-        }
-        // 启动后立刻查一次上游版本，之后每 6 小时一次
+        // 启动后立刻查一次上游版本，之后每 6 小时一次（低频，与可见性无关，保留常驻）
         viewModelScope.launch {
             delay(1200)
             while (isActive) {
@@ -88,6 +86,28 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 delay(6 * 60 * 60 * 1000L)
             }
         }
+    }
+
+    /**
+     * 开始首页轮询（仅在页面 RESUMED 时由 UI 调用）。
+     * 原来这段是 init 里的 `while(isActive){ refresh(); delay(2500) }`，ViewModel 活多久就转多久——
+     * 切到后台、息屏、进别的 App 都照样每 2.5s 探测两个端口 + 读磁盘，是纯粹的耗电。
+     */
+    fun startPolling() {
+        if (pollJob?.isActive == true) return
+        pollJob = viewModelScope.launch {
+            refresh() // 回到前台先立刻刷一次，别等 2.5s
+            while (isActive) {
+                delay(POLL_MS)
+                refresh()
+            }
+        }
+    }
+
+    /** 停止轮询（页面离开 RESUMED 时调用）。已经取消过的重复调用是空操作。 */
+    fun stopPolling() {
+        pollJob?.cancel()
+        pollJob = null
     }
 
     fun checkUpdate() {
@@ -262,4 +282,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     fun panelUrl(): String = settings.panelUrl
     fun installInfo(): String = gm.installInfo()
+
+    private companion object {
+        /** 首页可见时的刷新间隔。只在 RESUMED 生效，后台不跑。 */
+        const val POLL_MS = 2500L
+    }
 }
