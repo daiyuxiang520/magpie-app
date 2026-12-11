@@ -3,6 +3,9 @@ package com.usemagpie.app.ui.log
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,6 +19,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -111,6 +115,27 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
     }
     val filtering = query.isNotBlank() || levelFilter != null
 
+    // SAF 导出：用户选好位置后，把「点确定那一刻屏幕上显示的内容」写成 .log。
+    // 日志还在滚动，所以先把 shown 快照下来再进协程，避免导出期间又追加了新行、
+    // 文件和用户看到的对不上。拼字符串和写盘都在 VM 的 IO 线程里做。
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val snapshot = shown
+        val wasFiltered = filtering
+        scope.launch {
+            val n = vm.exportTo(uri, snapshot)
+            val msg = when {
+                n < 0 -> "导出失败"
+                n == 0 -> "没有可导出的日志"
+                wasFiltered -> "已导出筛选后的 $n 行"
+                else -> "已导出 $n 行日志"
+            }
+            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // 只在「用户本来就在底部」时才跟着滚。原来无条件 scrollToItem：
     // 用户往上翻想看旧日志，每来一行就被拽回底部，根本读不了。
     val atBottom by remember {
@@ -135,6 +160,14 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                     }
                 },
                 actions = {
+                    // 导出放在顶栏：下面状态条已经挤了「复制」「暂停」，不再往里塞。
+                    // 导出的是当前显示的内容（有过滤就是过滤后的），空列表时禁用。
+                    IconButton(
+                        onClick = { exportLauncher.launch(vm.logFileName()) },
+                        enabled = shown.isNotEmpty(),
+                    ) {
+                        Icon(Icons.Default.FileDownload, if (filtering) "导出筛选结果" else "导出日志")
+                    }
                     IconButton(onClick = { vm.clear() }) { Icon(Icons.Default.Delete, "清空") }
                 },
             )

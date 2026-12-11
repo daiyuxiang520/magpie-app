@@ -1,15 +1,21 @@
 package com.usemagpie.app.ui.log
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.usemagpie.app.core.LogBus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 日志屏的数据源。
@@ -78,6 +84,39 @@ class LogViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun snapshotText(): String = _lines.value.joinToString("\n")
+
+    /** SAF 建文件时的默认名：magpie-log-20261211-1715.log */
+    fun logFileName(): String {
+        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+        return "magpie-log-$stamp.log"
+    }
+
+    /**
+     * 把 [lines] 逐行写成 UTF-8 文本到 [uri]（SAF 给的一次性 Uri）。
+     *
+     * 全程在 IO 线程：拼字符串 + 写盘都不碰主线程。故意不先 joinToString 成一个大 String，
+     * 3000 行时那样要额外复制一整份文本（约 1MB 字符数组），逐行写省掉这次拷贝。
+     *
+     * @return 写入的行数；空列表返回 0（会建出一个空文件）；失败返回 -1。
+     */
+    suspend fun exportTo(uri: Uri, lines: List<String>): Int = withContext(Dispatchers.IO) {
+        try {
+            val os = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+                ?: return@withContext -1
+            os.use { raw ->
+                raw.bufferedWriter(Charsets.UTF_8).use { w ->
+                    lines.forEachIndexed { i, line ->
+                        if (i > 0) w.write("\n")
+                        w.write(line)
+                    }
+                    w.flush()
+                }
+            }
+            lines.size
+        } catch (_: Exception) {
+            -1
+        }
+    }
 
     private companion object {
         const val MAX_LINES = 3000
