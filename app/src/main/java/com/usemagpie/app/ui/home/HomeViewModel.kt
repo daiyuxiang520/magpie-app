@@ -11,12 +11,18 @@ import com.usemagpie.app.core.GatewayStatus
 import com.usemagpie.app.core.Providers
 import com.usemagpie.app.core.Settings
 import com.usemagpie.app.core.UpdateChecker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class HomeUi(
     val status: GatewayStatus = GatewayStatus(),
@@ -28,6 +34,12 @@ data class HomeUi(
     val update: UpdateChecker.Result? = null,
     val checkingUpdate: Boolean = false,
     val installedCode: Int = 0,
+    /** 首屏快照是否已经回过一次。false 时 UI 显示「读取中」，而不是错误地显示「已停止」。 */
+    val loaded: Boolean = false,
+    /** 今日请求数（增量统计 usage.jsonl），-1 表示还算不出来 */
+    val todayReq: Int = -1,
+    /** 今日非 2xx 次数 */
+    val todayFail: Int = 0,
     /** null 表示当前没在下载；0..100 为下载进度 */
     val downloadProgress: Int? = null,
     /** 下载/安装失败原因，非 null 时卡片上红字提示 */
@@ -54,6 +66,9 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         HomeUi(version = installed.second, installedCode = installed.first)
     )
     val ui: StateFlow<HomeUi> = _ui.asStateFlow()
+
+    /** 串行化刷新：轮询循环和「启动/停止/重启」会同时要快照，避免两个探测互相踩。 */
+    private val refreshLock = Mutex()
 
     init {
         viewModelScope.launch {
@@ -93,38 +108,101 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * 刷新首页快照。**不阻塞调用线程**：探测端口（各 700ms 超时）、读 provider 列表、
+     * 读密钥文件、增量统计今日用量全部在 Dispatchers.IO 上并发跑，结果再回填 StateFlow。
+     * 旧实现是在主线程顺序跑 probePanel(700) + probeGateway(700) + 磁盘读，单次最长卡 1.4s，
+     * 表现为首页掉帧、按钮点下三四帧才有反应。
+     */
     fun refresh() {
+        viewModelScope.launch { refreshNow() }
+    }
+
+    /** 等一次完整刷新（启动/停止后要拿到新状态）。 */
+    suspend fun refreshNow() {
+        val snap = refreshLock.withLock { loadSnapshot() }
+        applySnapshot(snap)
+    }
+
+    private data class Snapshot(
+        val panel: Boolean,
+        val gateway: Boolean,
+        val providers: Int,
+        val status: GatewayStatus,
+        val key: String,
+        val baseUrl: String,
+        val today: TodayUsage.Today,
+    )
+
+    private suspend fun loadSnapshot(): Snapshot = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
-        gm.refreshUptime()
         val s = settings.state.value
-        val key = GatewayKeys.read(app).firstOrNull()?.secret ?: s.gatewayKey
-        val ip = GatewayKeys.localIPv4()
+        coroutineScope {
+            val panel = async { runCatching { gm.probePanel(700) }.getOrDefault(false) }
+            val gateway = async { runCatching { gm.probeGateway(700) }.getOrDefault(false) }
+            val providers = async { runCatching { Providers.list(app).size }.getOrDefault(0) }
+            val today = async { runCatching { TodayUsage.read(app) }.getOrDefault(TodayUsage.Today(0, 0)) }
+            val key = async {
+                runCatching { GatewayKeys.read(app).firstOrNull()?.secret ?: s.gatewayKey }
+                    .getOrDefault(s.gatewayKey)
+            }
+            val ip = async {
+                runCatching { GatewayKeys.localIPv4() }.getOrNull() ?: "<手机IP>"
+            }
+            runCatching { gm.refreshUptime() }
+            Snapshot(
+                panel = panel.await(),
+                gateway = gateway.await(),
+                providers = providers.await(),
+                status = gm.status.value,
+                key = key.await(),
+                baseUrl = "http://${ip.await()}:${s.gatewayPort}/v1",
+                today = today.await(),
+            )
+        }
+    }
+
+    private fun applySnapshot(snap: Snapshot) {
         _ui.value = _ui.value.copy(
-            panelReachable = gm.probePanel(700),
-            gatewayReachable = gm.probeGateway(700),
-            providerCount = Providers.list(app).size,
-            status = gm.status.value,
-            gatewayKey = key,
-            gatewayBaseUrl = "http://${ip ?: "<手机IP>"}:${s.gatewayPort}/v1",
+            panelReachable = snap.panel,
+            gatewayReachable = snap.gateway,
+            providerCount = snap.providers,
+            status = snap.status,
+            gatewayKey = snap.key,
+            gatewayBaseUrl = snap.baseUrl,
+            todayReq = snap.today.req,
+            todayFail = snap.today.fail,
+            loaded = true,
         )
     }
 
     fun start() {
         _ui.value = _ui.value.copy(busy = true)
         GatewayService.start(getApplication())
-        viewModelScope.launch { delay(1500); refresh(); _ui.value = _ui.value.copy(busy = false) }
+        viewModelScope.launch {
+            delay(1500)
+            refreshNow()
+            _ui.value = _ui.value.copy(busy = false)
+        }
     }
 
     fun stop() {
         _ui.value = _ui.value.copy(busy = true)
         GatewayService.stop(getApplication())
-        viewModelScope.launch { delay(1200); refresh(); _ui.value = _ui.value.copy(busy = false) }
+        viewModelScope.launch {
+            delay(1200)
+            refreshNow()
+            _ui.value = _ui.value.copy(busy = false)
+        }
     }
 
     fun restart() {
         _ui.value = _ui.value.copy(busy = true)
         viewModelScope.launch {
-            gm.restart(); delay(1800); refresh(); _ui.value = _ui.value.copy(busy = false)
+            withContext(Dispatchers.IO) { gm.restart() }
+            delay(1800)
+            refreshNow()
+            _ui.value = _ui.value.copy(busy = false)
         }
     }
 

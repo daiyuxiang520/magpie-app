@@ -1,76 +1,255 @@
 package com.usemagpie.app.ui.log
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import kotlinx.coroutines.launch
+
+// 终端底色与文字色固定（不随明暗主题变），保证日志块在两种主题下都是同一套对比度。
+private val TermBg = Color(0xFF0D0F13)
+private val TermFg = Color(0xFFC9D1D9)
+private val TermDim = Color(0xFF7C8798)
+private val TermApp = Color(0xFF9ECBFF)
+private val TermErr = Color(0xFFFF8A80)
+private val TermWarn = Color(0xFFFFCC80)
+
+private val AnsiEscape = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+private val TimeLead = Regex(
+    "^\\[?(\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\.\\d{1,6})?" +
+        "|\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,6})?Z?" +
+        "|\\d{4}/\\d{2}/\\d{2} \\d{2}:\\d{2}:\\d{2})\\]?\\s*"
+)
+
+private enum class Level { APP, ERROR, WARN, BODY }
+
+private class Parsed(val time: String, val body: String, val level: Level)
+
+/** 只做一次轻量切分，结果在 item 内按行内容缓存（remember(line)），不会每帧重算。 */
+private fun parse(raw: String): Parsed {
+    val line = AnsiEscape.replace(raw, "")
+    val m = TimeLead.find(line)
+    val time: String
+    val body: String
+    if (m != null) {
+        val t = m.groupValues[1]
+        time = when {
+            t.contains('T') -> t.substringAfter('T').take(8)
+            t.contains(' ') -> t.substringAfter(' ').take(8)
+            else -> t.take(8)
+        }
+        body = line.substring(m.range.last + 1)
+    } else {
+        time = ""
+        body = line
+    }
+    val low = body.lowercase()
+    val level = when {
+        line.contains("[app]") -> Level.APP
+        low.contains("error") || low.contains("fail") || low.contains("panic") || low.contains("fatal") -> Level.ERROR
+        low.contains("warn") || low.contains("timeout") || low.contains("retry") -> Level.WARN
+        else -> Level.BODY
+    }
+    return Parsed(time, body, level)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
     val lines by vm.lines.collectAsStateWithLifecycle()
     var paused by remember { mutableStateOf(false) }
+    var pausedAt by remember { mutableStateOf(0) }
     val listState = rememberLazyListState()
-    val hScroll = rememberScrollState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(lines.size, paused) {
-        if (!paused && lines.isNotEmpty()) listState.animateScrollToItem(lines.size - 1)
+    // 只在「用户本来就在底部」时才跟着滚。原来无条件 scrollToItem：
+    // 用户往上翻想看旧日志，每来一行就被拽回底部，根本读不了。
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            last == null || last.index >= info.totalItemsCount - 1
+        }
+    }
+
+    LaunchedEffect(lines.size, paused, atBottom) {
+        if (!paused && atBottom && lines.isNotEmpty()) listState.scrollToItem(lines.size - 1)
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("日志 (${lines.size})") },
-                navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
+                title = { Text("日志") },
+                navigationIcon = {
+                    IconButton(onClick = { nav.popBackStack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                    }
+                },
                 actions = {
-                    IconButton(onClick = { paused = !paused; vm.setPaused(paused) }) {
-                        Icon(if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, if (paused) "继续" else "暂停")
+                    IconButton(onClick = { copyAll(ctx, vm.snapshotText(), lines.size) }) {
+                        Icon(Icons.Default.ContentCopy, "复制全部")
                     }
                     IconButton(onClick = { vm.clear() }) { Icon(Icons.Default.Delete, "清空") }
                 },
             )
         },
     ) { pad ->
-        val bg = Color(0xFF0D0F13)
-        Box(Modifier.padding(pad).fillMaxSize().background(bg)) {
-            if (lines.isEmpty()) {
-                Text("暂无日志，启动网关后这里会实时显示输出", color = Color(0xFF6B7280), modifier = Modifier.padding(16.dp))
-            } else {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(8.dp)) {
-                    itemsIndexed(lines) { _, line ->
-                        val color = when {
-                            line.contains("[app]") -> Color(0xFF9ECBFF)
-                            line.contains("error", true) || line.contains("fail", true) -> Color(0xFFFF8A80)
-                            else -> Color(0xFFC9D1D9)
-                        }
+        Column(Modifier.padding(pad).fillMaxSize().background(TermBg)) {
+            // 跟随状态条：暂停时明确变琥珀色并给出「继续」，不再靠一个图标猜状态。
+            Row(
+                Modifier.fillMaxWidth()
+                    .background(if (paused) Color(0xFF35260F) else Color(0xFF151A22))
+                    .padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(7.dp).clip(CircleShape)
+                        .background(if (paused) Color(0xFFFFB74D) else Color(0xFF6BD68B)),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (paused) {
+                        val pending = (lines.size - pausedAt).coerceAtLeast(0)
+                        "已暂停 · 新到 $pending 行（继续后自动跟到底部）"
+                    } else {
+                        "实时跟随 · ${lines.size} 行"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (paused) Color(0xFFFFDFAC) else TermDim,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    if (!paused) pausedAt = lines.size
+                    paused = !paused
+                    vm.setPaused(paused)
+                }) {
+                    Icon(
+                        if (paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        null,
+                        Modifier.size(16.dp),
+                        tint = if (paused) Color(0xFFFFDFAC) else TermFg,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (paused) "继续" else "暂停",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = if (paused) Color(0xFFFFDFAC) else TermFg,
+                    )
+                }
+            }
+
+            Box(Modifier.fillMaxSize()) {
+                if (lines.isEmpty()) {
+                    Column(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(Icons.Default.Terminal, null, tint = TermDim, modifier = Modifier.size(28.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("暂无日志", color = TermFg, style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(4.dp))
                         Text(
-                            text = line,
-                            color = color,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 12.sp,
-                            modifier = Modifier.horizontalScroll(hScroll).padding(vertical = 1.dp),
+                            "启动网关后，这里会实时滚动显示输出",
+                            color = TermDim,
+                            style = MaterialTheme.typography.bodySmall,
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        itemsIndexed(lines, key = { i, _ -> i }) { _, line ->
+                            val p = remember(line) { parse(line) }
+                            LogRow(p)
+                        }
+                    }
+                }
+
+                // 翻上去看历史时给一个明确的回底入口，不用一路手动滑到底
+                if (lines.isNotEmpty() && !atBottom) {
+                    FilledTonalButton(
+                        onClick = { scope.launch { listState.animateScrollToItem(lines.size - 1) } },
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.ArrowDownward, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("回到底部", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun LogRow(p: Parsed) {
+    val bodyColor = when (p.level) {
+        Level.APP -> TermApp
+        Level.ERROR -> TermErr
+        Level.WARN -> TermWarn
+        Level.BODY -> TermFg
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 1.dp), verticalAlignment = Alignment.Top) {
+        if (p.time.isNotEmpty()) {
+            Text(
+                p.time,
+                color = TermDim,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.width(52.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            p.body,
+            color = bodyColor,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private fun copyAll(ctx: Context, text: String, count: Int) {
+    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    cm.setPrimaryClip(ClipData.newPlainText("magpie log ($count lines)", text))
 }

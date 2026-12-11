@@ -3,17 +3,11 @@ package com.usemagpie.app.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings as SysSettings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -21,23 +15,23 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.usemagpie.app.core.GatewayService
 import com.usemagpie.app.core.KeepAlive
-import com.usemagpie.app.core.Settings
+import com.usemagpie.app.ui.theme.MagpieStatus
+import com.usemagpie.app.ui.theme.UiPrefs
 import kotlinx.coroutines.launch
 
-private val Green = Color(0xFF2E7D32)
-private val Amber = Color(0xFFEF6C00)
+private val CardShape = RoundedCornerShape(16.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,6 +43,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
     var panelPort by remember(s.panelPort) { mutableStateOf(s.panelPort.toString()) }
     var gwPort by remember(s.gatewayPort) { mutableStateOf(s.gatewayPort.toString()) }
+    val dynamicColor by UiPrefs.dynamic.collectAsState()
 
     Scaffold(
         topBar = {
@@ -63,119 +58,157 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        Column(
-            Modifier.padding(pad).fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 14.dp),
+        // 长列表用 LazyColumn + 稳定 key：原来整页 Column + verticalScroll 会把 7 个分组卡片
+        // 一次性全部组合并测量，开关一拨就整页重组。
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize(),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Spacer(Modifier.height(2.dp))
 
             // ── 端口 ──
-            SectionCard(icon = Icons.Default.SettingsEthernet, title = "端口") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CompactField(
-                        value = panelPort,
-                        onChange = { panelPort = it.filter { c -> c.isDigit() } },
-                        label = "面板", modifier = Modifier.weight(1f),
-                    )
-                    CompactField(
-                        value = gwPort,
-                        onChange = { gwPort = it.filter { c -> c.isDigit() } },
-                        label = "网关", modifier = Modifier.weight(1f),
-                    )
+            item(key = "ports") {
+                SectionCard(icon = Icons.Default.SettingsEthernet, title = "端口", hint = "改完需重启网关生效") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CompactField(
+                            value = panelPort,
+                            onChange = { panelPort = it.filter { c -> c.isDigit() } },
+                            label = "面板", modifier = Modifier.weight(1f),
+                        )
+                        CompactField(
+                            value = gwPort,
+                            onChange = { gwPort = it.filter { c -> c.isDigit() } },
+                            label = "网关", modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val pp = panelPort.toIntOrNull()
+                            val gp = gwPort.toIntOrNull()
+                            if (pp != null && gp != null && pp in 1024..65535 && gp in 1024..65535 && pp != gp) {
+                                vm.setPanelPort(pp); vm.setGatewayPort(gp)
+                                GatewayService.start(ctx)
+                                scope.launch { snackbar.showSnackbar("已保存，正在应用新端口") }
+                            } else {
+                                scope.launch { snackbar.showSnackbar("端口需 1024-65535 且不能相同") }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                    ) { Text("保存并重启网关") }
                 }
-                Button(
-                    onClick = {
-                        val pp = panelPort.toIntOrNull()
-                        val gp = gwPort.toIntOrNull()
-                        if (pp != null && gp != null && pp in 1024..65535 && gp in 1024..65535 && pp != gp) {
-                            vm.setPanelPort(pp); vm.setGatewayPort(gp)
-                            GatewayService.start(ctx)
-                            scope.launch { snackbar.showSnackbar("已保存，正在应用新端口") }
-                        } else {
-                            scope.launch { snackbar.showSnackbar("端口需 1024-65535 且不能相同") }
-                        }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                ) { Text("保存并重启网关") }
             }
 
             // ── 运行 ──
-            SectionCard(icon = Icons.Default.PlayCircleOutline, title = "运行") {
-                ToggleRow("开机自启", "设备重启后自动拉起网关", s.autoStart) { vm.setAutoStart(it) }
-                ToggleRow(
-                    "允许局域网访问", "同网段设备可用 http://手机IP:${s.panelPort} 打开面板",
-                    s.allowLan,
-                ) { vm.setAllowLan(it) }
+            item(key = "run") {
+                SectionCard(icon = Icons.Default.PlayCircleOutline, title = "运行") {
+                    ToggleRow("开机自启", "设备重启后自动拉起网关", s.autoStart) { vm.setAutoStart(it) }
+                    RowDivider()
+                    ToggleRow(
+                        "允许局域网访问", "同网段设备可用 http://手机IP:${s.panelPort} 打开面板",
+                        s.allowLan,
+                    ) { vm.setAllowLan(it) }
+                }
+            }
+
+            // ── 外观 ──
+            item(key = "appearance") {
+                SectionCard(icon = Icons.Default.Palette, title = "外观") {
+                    ToggleRow(
+                        "跟随系统动态取色",
+                        "Android 12+ 用壁纸取色；关闭时固定 magpie 金色",
+                        dynamicColor,
+                    ) { UiPrefs.setDynamicColor(ctx, it) }
+                }
             }
 
             // ── 访问密钥 ──
-            SectionCard(icon = Icons.Default.VpnKey, title = "访问密钥") {
-                KeyLine(
-                    name = "面板 key",
-                    value = s.webKey,
-                    onCopy = { copyTo(ctx, s.webKey); scope.launch { snackbar.showSnackbar("已复制面板 key") } },
-                    onReset = {
-                        val k = vm.regenWeb(); copyTo(ctx, k)
-                        scope.launch { snackbar.showSnackbar("已重置并复制新面板 key") }
-                    },
-                )
-                Text(
-                    "面板地址 http://127.0.0.1:${s.panelPort}/?k=<面板 key>",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "当前 key 末四位 ${s.webKey.takeLast(4)} · 重置后会自动重启网关",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FilledTonalButton(
-                    onClick = {
-                        copyTo(ctx, "http://127.0.0.1:${s.panelPort}/?k=${s.webKey}")
-                        scope.launch { snackbar.showSnackbar("已复制带 key 的面板地址") }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("复制面板地址（含 key）", style = MaterialTheme.typography.labelMedium) }
+            item(key = "webKey") {
+                SectionCard(icon = Icons.Default.VpnKey, title = "访问密钥") {
+                    KeyLine(
+                        name = "面板 key",
+                        value = s.webKey,
+                        onCopy = { copyTo(ctx, s.webKey); scope.launch { snackbar.showSnackbar("已复制面板 key") } },
+                        onReset = {
+                            val k = vm.regenWeb(); copyTo(ctx, k)
+                            scope.launch { snackbar.showSnackbar("已重置并复制新面板 key") }
+                        },
+                    )
+                    Text(
+                        "面板地址 http://127.0.0.1:${s.panelPort}/?k=<面板 key>",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "当前 key 末四位 ${s.webKey.takeLast(4)} · 重置后会自动重启网关",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            copyTo(ctx, "http://127.0.0.1:${s.panelPort}/?k=${s.webKey}")
+                            scope.launch { snackbar.showSnackbar("已复制带 key 的面板地址") }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("复制面板地址（含 key）", style = MaterialTheme.typography.labelMedium) }
+                }
             }
 
             // ── DSH Go 接入 ──
-            GatewayKeySection(vm, s.gatewayKey, s.gatewayPort, snackbar, scope)
+            item(key = "gatewayKey") {
+                GatewayKeySection(vm, s.gatewayKey, s.gatewayPort, snackbar, scope)
+            }
 
             // ── 版本 ──
-            VersionSection(vm, snackbar, scope)
+            item(key = "version") { VersionSection(vm, snackbar, scope) }
 
             // ── 网关二进制 ──
-            GatewayUpdateSection(vm, snackbar, scope)
+            item(key = "gatewayBin") { GatewayUpdateSection(vm, snackbar, scope) }
 
             // ── 后台保活 ──
-            KeepAliveSection(ctx)
-
-            Spacer(Modifier.height(20.dp))
+            item(key = "keepAlive") { KeepAliveSection(ctx) }
         }
     }
 }
 
-/** 统一的分组卡片：图标 + 标题 + 内容。 */
+/** 统一的分组卡片：图标 + 标题（+ 右侧灰字提示）+ 内容。 */
 @Composable
 private fun SectionCard(
     icon: ImageVector,
     title: String,
+    hint: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
+    Card(shape = CardShape, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(7.dp))
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (hint != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             content()
         }
     }
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -195,13 +228,21 @@ private fun CompactField(
     )
 }
 
+/** 开关行：左侧标题/说明最多两行省略，开关固定靠右对齐，长文案不会把开关挤歪。 */
 @Composable
 private fun ToggleRow(label: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
@@ -219,7 +260,13 @@ private fun KeyLine(name: String, value: String, onCopy: () -> Unit, onReset: ()
         ) {
             Column(Modifier.weight(1f)) {
                 Text(name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(mask(value), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                Text(
+                    mask(value),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
                 Icon(Icons.Default.ContentCopy, "复制", Modifier.size(18.dp))
@@ -263,13 +310,27 @@ private fun GatewayKeySection(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(k.name, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                            Text(mask(k.secret), style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
+                            Text(
+                                k.name,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                mask(k.secret),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                         IconButton(onClick = {
                             copyTo(ctx, k.secret); scope.launch { snackbar.showSnackbar("已复制 ${k.name}") }
                         }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.ContentCopy, "复制", Modifier.size(16.dp)) }
-                        TextButton(onClick = { vm.setGatewayKey(k.secret); input = k.secret }) { Text("使用", style = MaterialTheme.typography.labelMedium) }
+                        TextButton(onClick = { vm.setGatewayKey(k.secret); input = k.secret }) {
+                            Text("使用", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -310,9 +371,9 @@ private fun GatewayKeySection(
         }
         result?.let { r ->
             Text(
-                if (r.ok) "✅ ${r.message}" else "❌ ${r.message}",
+                if (r.ok) "连接正常 · ${r.message}" else "连接失败 · ${r.message}",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (r.ok) Green else MaterialTheme.colorScheme.error,
+                color = if (r.ok) MagpieStatus.success else MaterialTheme.colorScheme.error,
             )
         }
         Text(
@@ -320,6 +381,8 @@ private fun GatewayKeySection(
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -340,17 +403,20 @@ private fun VersionSection(
                 "v${vm.installedName} (${vm.installedCode})",
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(8.dp))
             val u = update
             val (txt, color) = when {
                 checking -> "检查中…" to MaterialTheme.colorScheme.onSurfaceVariant
                 u == null -> "未检查" to MaterialTheme.colorScheme.onSurfaceVariant
                 !u.ok -> "失败" to MaterialTheme.colorScheme.error
                 u.hasUpdate -> "有新版本" to MaterialTheme.colorScheme.primary
-                else -> "已最新" to Green
+                else -> "已最新" to MagpieStatus.success
             }
-            Text(txt, style = MaterialTheme.typography.labelSmall, color = color)
+            Text(txt, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
         }
         val u = update
         if (u != null && u.ok && u.hasUpdate) {
@@ -361,7 +427,13 @@ private fun VersionSection(
             )
         }
         if (u != null && !u.ok) {
-            Text("检查失败：${u.error ?: "未知"}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            Text(
+                "检查失败：${u.error ?: "未知"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
         OutlinedButton(
             onClick = { vm.checkNow() },
@@ -392,39 +464,49 @@ private fun GatewayUpdateSection(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                "当前 ${check?.current?.ifBlank { "—" } ?: "—"}",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val rel = check?.release
+            if (rel != null) {
                 Text(
-                    "当前 ${check?.current?.ifBlank { "—" } ?: "—"}",
-                    style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                    "最新 ${rel.version}" + if (check?.hasUpdate == true) " · 可更新" else " · 已最新",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (check?.hasUpdate == true) MaterialTheme.colorScheme.primary else MagpieStatus.success,
                 )
-                val rel = check?.release
-                if (rel != null) {
-                    Text(
-                        "最新 ${rel.version}" + if (check?.hasUpdate == true) " · 可更新" else " · 已最新",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (check?.hasUpdate == true) MaterialTheme.colorScheme.primary else Green,
-                    )
-                }
-                if (staged.isNotBlank()) {
-                    Text("已下载 $staged", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                }
+            }
+            if (staged.isNotBlank()) {
+                Text(
+                    "已下载 $staged",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         val p = progress
         if (p != null) {
-            Box(
-                Modifier.fillMaxWidth().height(5.dp)
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(3.dp)),
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(p.coerceIn(0, 100) / 100f).fillMaxHeight()
-                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)),
-                )
-            }
+            LinearProgressIndicator(
+                progress = { p.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth().height(5.dp),
+            )
             Text("下载中 $p%", style = MaterialTheme.typography.labelSmall)
         }
-        error?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error) }
+        error?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = { vm.checkGateway() },
@@ -477,10 +559,10 @@ private fun KeepAliveSection(ctx: Context) {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { KeepAlive.openAutoStartSettings(ctx) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                Text("自启动白名单", style = MaterialTheme.typography.labelMedium)
+                Text("自启动白名单", style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
             OutlinedButton(onClick = { KeepAlive.openAppDetails(ctx) }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                Text("应用详情", style = MaterialTheme.typography.labelMedium)
+                Text("应用详情", style = MaterialTheme.typography.labelMedium, maxLines = 1)
             }
         }
     }
@@ -490,12 +572,15 @@ private fun KeepAliveSection(ctx: Context) {
 private fun StatusLine(label: String, ok: Boolean, onFix: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(7.dp).background(if (ok) Green else Amber, RoundedCornerShape(4.dp)),
+            Modifier.size(7.dp)
+                .background(if (ok) MagpieStatus.success else MagpieStatus.warning, RoundedCornerShape(4.dp)),
         )
         Spacer(Modifier.width(7.dp))
         Text(
             "$label · ${if (ok) "已开启" else "未开启"}",
             style = MaterialTheme.typography.bodySmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (!ok) TextButton(onClick = onFix) { Text("去开启", style = MaterialTheme.typography.labelMedium) }
@@ -515,4 +600,3 @@ private fun copyTo(ctx: Context, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText("key", text))
 }
-

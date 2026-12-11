@@ -2,4 +2,7 @@
 <resources>
     <color name="ic_bg">#1B1F27</color>
     <color name="ic_fg">#F5C542</color>
+    <!-- 启动窗口底色：与 Compose 主题的两套 background 对齐，避免冷启动先白闪一下 -->
+    <color name="window_bg">#F7F8FA</color>
+    <color name="window_bg_night">#12151B</color>
 </resources>

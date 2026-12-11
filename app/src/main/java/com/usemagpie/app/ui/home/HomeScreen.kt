@@ -1,6 +1,5 @@
 package com.usemagpie.app.ui.home
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -9,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -16,7 +16,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -26,11 +25,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.ui.theme.MagpieStatus
 
-private val Green = Color(0xFF2E7D32)
-private val GreenSoft = Color(0xFFE8F5E9)
-private val Amber = Color(0xFFEF6C00)
-private val AmberSoft = Color(0xFFFFF3E0)
+/** 全局统一的卡片圆角与区块间距，避免此前 12/14/16/18/20dp 混用。 */
+private val CardShape = RoundedCornerShape(18.dp)
+private val TileShape = RoundedCornerShape(12.dp)
+private val Gap = 12.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,56 +59,85 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
         Column(
             Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(Gap),
         ) {
             Spacer(Modifier.height(4.dp))
-            HeroCard(ui)
-            UpdateCard(ui = ui, vm = vm)
+            StatusCard(ui)
             ControlRow(ui, vm)
+            UpdateCard(ui = ui, vm = vm)
             GatewayKeyCard(ui)
-            EntryGrid(nav)
+            EntryList(nav, ui)
             Footer(ui, vm)
             Spacer(Modifier.height(16.dp))
         }
     }
 }
 
-/** 顶部主状态卡：一眼看清是否在跑、跑了多久、两个端口通不通。 */
+/**
+ * 顶部状态卡。
+ * 信息层次：① 一句话结论（运行中/已停止/读取中）→ ② 两个端口通不通 → ③ 运行时长 + 今日请求。
+ * 首屏未拿到快照（loaded=false）时显示「正在读取」，而不是先闪一下「网关已停止」。
+ */
 @Composable
-private fun HeroCard(ui: HomeUi) {
+private fun StatusCard(ui: HomeUi) {
     val running = ui.status.running
-    val accent = if (running) Green else Amber
-    val soft = if (running) GreenSoft else AmberSoft
+    val firstLoad = !ui.loaded
+    val accent = when {
+        firstLoad -> MaterialTheme.colorScheme.onSurfaceVariant
+        running -> MagpieStatus.success
+        else -> MagpieStatus.warning
+    }
+    val container = when {
+        firstLoad -> MaterialTheme.colorScheme.surfaceVariant
+        running -> MagpieStatus.successContainer
+        else -> MagpieStatus.warningContainer
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = soft),
+        shape = CardShape,
+        colors = CardDefaults.cardColors(containerColor = container),
     ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.14f)),
+                    Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        if (running) Icons.Default.CheckCircle else Icons.Default.PauseCircle,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(26.dp),
-                    )
+                    if (firstLoad) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = accent)
+                    } else {
+                        Icon(
+                            if (running) Icons.Default.CheckCircle else Icons.Default.PauseCircle,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (running) "网关运行中" else "网关已停止",
+                        when {
+                            firstLoad -> "正在读取网关状态"
+                            running -> "网关运行中"
+                            else -> "网关已停止"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (running) "已运行 ${fmtUptime(ui.status.uptimeMs)}" else "点下方「启动」拉起网关",
+                        when {
+                            firstLoad -> "首次探测端口，约 1 秒"
+                            running -> "已运行 ${fmtUptime(ui.status.uptimeMs)}"
+                            else -> "点下方「启动」拉起网关"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (ui.status.pid > 0) {
@@ -119,31 +148,65 @@ private fun HeroCard(ui: HomeUi) {
                         Text(
                             "PID ${ui.status.pid}",
                             style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PortChip("面板", ui.status.panelPort, ui.panelReachable, Modifier.weight(1f))
-                PortChip("网关", ui.status.gatewayPort, ui.gatewayReachable, Modifier.weight(1f))
-                PortChip("供应商", ui.providerCount, null, Modifier.weight(1f))
+            // 2×2 指标：第一行端口（带探活点），第二行运行时长与今日请求。
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                StatTile(
+                    label = "面板", value = ui.status.panelPort.toString(),
+                    ok = if (ui.loaded) ui.panelReachable else null,
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    label = "网关", value = ui.status.gatewayPort.toString(),
+                    ok = if (ui.loaded) ui.gatewayReachable else null,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                StatTile(
+                    label = "运行时长",
+                    value = if (ui.loaded) fmtUptimeShort(ui.status.uptimeMs) else "—",
+                    ok = null,
+                    modifier = Modifier.weight(1f),
+                )
+                StatTile(
+                    label = "今日请求",
+                    value = when {
+                        !ui.loaded -> "—"
+                        ui.todayReq < 0 -> "—"
+                        else -> ui.todayReq.toString()
+                    },
+                    ok = null,
+                    modifier = Modifier.weight(1f),
+                    hint = if (ui.loaded && ui.todayFail > 0) "失败 ${ui.todayFail}" else "",
+                )
             }
 
             ui.status.lastError?.let { err ->
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                ) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.errorContainer) {
+                    Row(
+                        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
                         Icon(
                             Icons.Default.ErrorOutline, null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(err, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
@@ -152,25 +215,54 @@ private fun HeroCard(ui: HomeUi) {
 }
 
 @Composable
-private fun PortChip(label: String, value: Int, reachable: Boolean?, modifier: Modifier = Modifier) {
+private fun StatTile(
+    label: String,
+    value: String,
+    ok: Boolean?,
+    modifier: Modifier = Modifier,
+    hint: String = "",
+) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(12.dp),
+        shape = TileShape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
     ) {
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (reachable != null) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                if (ok != null) {
                     Spacer(Modifier.width(4.dp))
                     Box(
                         Modifier.size(6.dp).clip(CircleShape)
-                            .background(if (reachable) Green else Amber),
+                            .background(if (ok) MagpieStatus.success else MagpieStatus.warning),
                     )
                 }
             }
             Spacer(Modifier.height(2.dp))
-            Text(value.toString(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (hint.isNotEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        hint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -185,8 +277,10 @@ private fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.weight(1f).height(48.dp),
             colors = if (ui.status.running) {
-                ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer)
+                ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
             } else ButtonDefaults.buttonColors(),
         ) {
             if (ui.busy) {
@@ -210,115 +304,131 @@ private fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
     }
 }
 
-/** DSH Go 接入信息：默认掩码，点一下才显示完整密钥。 */
+/** DSH Go 接入信息：默认收起（首页更短），展开后默认掩码，点「显示」才看完整密钥。 */
 @Composable
 private fun GatewayKeyCard(ui: HomeUi) {
     if (ui.gatewayKey.isBlank()) return
     val ctx = LocalContext.current
     var revealed by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
 
-    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VpnKey, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(6.dp))
-                Text("DSH Go 接入", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { revealed = !revealed }) {
-                    Text(if (revealed) "隐藏" else "显示")
-                }
-            }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+    Card(modifier = Modifier.fillMaxWidth(), shape = CardShape) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Row(
+                Modifier.fillMaxWidth().clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    if (revealed) ui.gatewayKey else mask(ui.gatewayKey),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    ui.gatewayBaseUrl,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
-                    onClick = { copy(ctx, "gateway key", ui.gatewayKey) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("密钥")
+                Icon(Icons.Default.VpnKey, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("DSH Go 接入", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(
+                        ui.gatewayBaseUrl,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
+                Icon(
+                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            if (expanded) {
+                Spacer(Modifier.height(10.dp))
+                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        if (revealed) ui.gatewayKey else mask(ui.gatewayKey),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { revealed = !revealed }, shape = TileShape, modifier = Modifier.weight(1f)) {
+                        Icon(if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (revealed) "隐藏" else "显示", style = MaterialTheme.typography.labelMedium)
+                    }
+                    FilledTonalButton(onClick = { copy(ctx, "gateway key", ui.gatewayKey) }, shape = TileShape, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("复制密钥", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 FilledTonalButton(
                     onClick = { copy(ctx, "base url", ui.gatewayBaseUrl) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
+                    shape = TileShape,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Default.Link, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("地址")
+                    Text("复制接入地址", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
     }
 }
 
-/** 四个功能入口。 */
+/** 四个功能入口：窄屏用整行列表（42dp 行高 + 副标题），比四个卡片更省高度也更好点。 */
 @Composable
-private fun EntryGrid(nav: NavController) {
+private fun EntryList(nav: NavController, ui: HomeUi) {
     val items = listOf(
-        Entry("面板", Icons.Default.Language, "panel"),
-        Entry("供应商", Icons.AutoMirrored.Filled.List, "providers"),
-        Entry("用量", Icons.Default.BarChart, "usage"),
-        Entry("日志", Icons.Default.Article, "log"),
+        Entry("面板", "Web 控制台：网关、密钥、配置", Icons.Default.Language, "panel"),
+        Entry("供应商", if (ui.providerCount > 0) "已接入 ${ui.providerCount} 个上游" else "管理上游 API Key", Icons.AutoMirrored.Filled.List, "providers"),
+        Entry("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart, "usage"),
+        Entry("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article, "log"),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        items.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { e ->
-                    Card(
-                        onClick = { nav.navigate(e.route) },
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f),
+    Card(modifier = Modifier.fillMaxWidth(), shape = CardShape) {
+        Column {
+            items.forEachIndexed { i, e ->
+                if (i > 0) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 56.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().clickable { nav.navigate(e.route) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier.size(36.dp).clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(e.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
-                            }
-                            Spacer(Modifier.width(10.dp))
-                            Text(e.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.weight(1f))
-                            Icon(
-                                Icons.Default.ChevronRight, null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Icon(e.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
                     }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(e.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+                        Text(
+                            e.sub,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Icon(
+                        Icons.Default.ChevronRight, null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
             }
         }
     }
 }
 
-private data class Entry(val label: String, val icon: ImageVector, val route: String)
+private data class Entry(val label: String, val sub: String, val icon: ImageVector, val route: String)
 
 @Composable
 private fun Footer(ui: HomeUi, vm: HomeViewModel) {
@@ -329,7 +439,9 @@ private fun Footer(ui: HomeUi, vm: HomeViewModel) {
             Text(
                 "v${ui.version} (${ui.installedCode})",
                 style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
             Spacer(Modifier.weight(1f))
             Text(
@@ -338,6 +450,7 @@ private fun Footer(ui: HomeUi, vm: HomeViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
         }
     }
@@ -357,7 +470,7 @@ private fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -374,6 +487,8 @@ private fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -404,15 +519,10 @@ private fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
 
             val p = ui.downloadProgress
             if (p != null) {
-                Box(
-                    Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-                        .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.15f)),
-                ) {
-                    Box(
-                        Modifier.fillMaxWidth(p.coerceIn(0, 100) / 100f).fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
+                LinearProgressIndicator(
+                    progress = { p.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(6.dp),
+                )
                 Text(
                     "正在下载更新包 $p%",
                     style = MaterialTheme.typography.labelSmall,
@@ -428,13 +538,13 @@ private fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
                 Button(
                     onClick = { vm.startDownload() },
                     enabled = p == null,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TileShape,
                     modifier = Modifier.weight(1f),
                 ) { Text(if (p != null) "下载中…" else "立即更新") }
                 OutlinedButton(
                     onClick = { vm.dismissUpdate() },
                     enabled = p == null,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = TileShape,
                     modifier = Modifier.weight(1f),
                 ) { Text("以后再说") }
             }
@@ -466,6 +576,21 @@ private fun fmtUptime(ms: Long): String {
         d > 0 -> "${d}天 ${h}小时"
         h > 0 -> "${h}小时 ${m}分"
         m > 0 -> "${m}分 ${s % 60}秒"
+        else -> "${s}秒"
+    }
+}
+
+/** 指标格子里用的紧凑写法：窄屏 150dp 放得下，不换行。 */
+private fun fmtUptimeShort(ms: Long): String {
+    if (ms <= 0) return "—"
+    val s = ms / 1000
+    val d = s / 86400
+    val h = (s % 86400) / 3600
+    val m = (s % 3600) / 60
+    return when {
+        d > 0 -> "${d}天${h}时"
+        h > 0 -> "${h}时${m}分"
+        m > 0 -> "${m}分${s % 60}秒"
         else -> "${s}秒"
     }
 }
