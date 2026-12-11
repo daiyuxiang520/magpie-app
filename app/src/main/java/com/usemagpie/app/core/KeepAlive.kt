@@ -12,26 +12,48 @@ import android.os.Build
 import android.provider.Settings as SysSettings
 
 /**
- * 多层保活：
- *  1) 前台服务（GatewayService）常驻 + 服务内看门狗（20s）
- *  2) AlarmManager 精确闹钟兜底（15min）
- *  3) JobScheduler 周期任务兜底（15min，persisted 可跨重启）
- *  4) 开机 / 应用更新 / 任务移除 后自动拉起
+ * 多层保活。档位由 Settings.batterySaver 决定（默认＝省电）：
+ *  1) 前台服务（GatewayService）常驻 + 服务内看门狗 10s（进程内 Handler，不产生系统唤醒）
+ *  2) AlarmManager 兜底：省电 30min `setAndAllowWhileIdle`（非精确）／响应优先 5min 精确
+ *  3) JobScheduler 周期任务：省电 120min(flex 30min)／响应优先 15min(flex 5min)，persisted 跨重启，
+ *     只作最后一道，且用 ensureJob 幂等补齐 —— 重复 schedule 同一 JOB_ID 会让周期重新计时，
+ *     旧实现每 5 分钟重排一次，Job 兜底实际上被自己拖死了。
+ *  4) 开机 / 应用更新 / 解锁（仅网关不在时）后自动拉起
  *  5) 引导用户关电池优化、开厂商自启动白名单
+ *
+ * 空闲唤醒预算（屏幕关、网关正常）：
+ *   旧：闹钟 12 次/小时 + Job 重排 12 次/小时（周期从未走完）≈ 16 次/小时
+ *   新（省电）：闹钟 2 次/小时 + Job 0.5 次/小时 ≈ 2.5 次/小时
  */
 object KeepAlive {
 
     private const val JOB_ID = 3001
 
-    /** 注册周期任务；重复调用安全。 */
-    fun scheduleJob(context: Context) {
+    /** 省电档：持久化周期任务 120min，flex 30min → ≤0.5 次/小时。 */
+    const val SAVER_JOB_PERIOD_MS = 120 * 60 * 1000L
+    const val SAVER_JOB_FLEX_MS = 30 * 60 * 1000L
+    /** 响应优先档：15min / flex 5min（旧值）。 */
+    const val RESPONSIVE_JOB_PERIOD_MS = 15 * 60 * 1000L
+    const val RESPONSIVE_JOB_FLEX_MS = 5 * 60 * 1000L
+
+    fun jobPeriodMs(context: Context): Long =
+        if (Settings.get(context).state.value.batterySaver) SAVER_JOB_PERIOD_MS else RESPONSIVE_JOB_PERIOD_MS
+
+    fun jobFlexMs(context: Context): Long =
+        if (Settings.get(context).state.value.batterySaver) SAVER_JOB_FLEX_MS else RESPONSIVE_JOB_FLEX_MS
+
+    /** 幂等注册周期任务：已存在且参数一致就什么都不做（省一次 Binder，也避免周期被重置）。 */
+    fun ensureJob(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP) return
         val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+        val period = jobPeriodMs(context)
+        val flex = jobFlexMs(context)
         try {
-            val comp = ComponentName(context, KeepAliveJobService::class.java)
+            val existing = try { js.getPendingJob(JOB_ID) } catch (_: Exception) { null }
+            if (existing != null && existing.intervalMillis == period && existing.flexMillis == flex) return
             // 周期任务不能用 setOverrideDeadline（build() 会抛 IllegalArgumentException）
-            val info = JobInfo.Builder(JOB_ID, comp)
-                .setPeriodic(15 * 60 * 1000L, 5 * 60 * 1000L)
+            val info = JobInfo.Builder(JOB_ID, ComponentName(context, KeepAliveJobService::class.java))
+                .setPeriodic(period, flex)
                 .setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_NONE)
                 .build()
@@ -41,9 +63,30 @@ object KeepAlive {
         }
     }
 
+    /** 兼容旧调用点（App / GatewayService / BootReceiver）。 */
+    fun scheduleJob(context: Context) = ensureJob(context)
+
     fun cancelJob(context: Context) {
         val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
         try { js.cancel(JOB_ID) } catch (_: Exception) {}
+    }
+
+    /**
+     * 切换省电档位后立即生效：先撤掉旧档位排的闹钟与 Job，再按新档位重排。
+     * 已排的 setAndAllowWhileIdle 闹钟不会因为「改了参数」自动换档，必须 cancel 再排。
+     */
+    fun applyPowerProfile(context: Context) {
+        try {
+            AlarmScheduler.cancel(context)
+            cancelJob(context)
+            val st = Settings.get(context).state.value
+            if (!st.autoStart) return
+            AlarmScheduler.schedule(context)
+            ensureJob(context)
+            LogBus.emit(
+                "[app] 省电档位已切换：" + (if (st.batterySaver) "省电（闹钟 30min/Job 120min）" else "响应优先（闹钟 5min/Job 15min）")
+            )
+        } catch (_: Exception) { }
     }
 
     /** 打开厂商「自启动 / 后台运行」管理页，失败则退到应用详情。 */
@@ -95,13 +138,22 @@ object KeepAlive {
         val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
+
+    /** 精确闹钟权限是否已给（Android 14 上默认不给，设置页可提示）。 */
+    fun canScheduleExactAlarms(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? android.app.AlarmManager ?: return false
+        return try { am.canScheduleExactAlarms() } catch (_: Exception) { false }
+    }
 }
 
-/** JobScheduler 兜底探活：网关没在跑就拉起。 */
+/** JobScheduler 兜底探活（最后一道）：网关没在跑就拉起。 */
 class KeepAliveJobService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         val gm = GatewayManager.get(this)
-        if (!gm.isProcessAlive() && !gm.probePanel(800)) {
+        if (gm.isProcessAlive()) {
+            gm.refreshUptime()
+        } else if (!gm.probePanel(400)) {
             LogBus.emit("[app] JobScheduler 探活：网关未运行，重新拉起")
             GatewayService.start(this)
             AlarmScheduler.schedule(this)

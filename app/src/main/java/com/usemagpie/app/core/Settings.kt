@@ -15,7 +15,10 @@ import java.security.SecureRandom
  * `.config/magpie/caller-keys.json` 里的密钥，本 App 伪造的 key 必然 401。
  * 这里只保存用户从面板复制来的 key（可为空）。
  */
-class Settings private constructor(private val sp: SharedPreferences) {
+class Settings private constructor(
+    private val sp: SharedPreferences,
+    private val app: Context? = null,
+) {
 
     data class Snapshot(
         val panelPort: Int = 3430,
@@ -25,6 +28,12 @@ class Settings private constructor(private val sp: SharedPreferences) {
         val webKey: String = "",
         val gatewayKey: String = "",
         val feedUrl: String = UpdateChecker.DEFAULT_FEED,
+        /**
+         * 省电档位：true＝省电优先（默认），false＝响应优先。
+         * 新增字段一律「带默认值 + 只在 load() 里给默认」，旧版本写下的 prefs 缺这个 key 时
+         * 走 getBoolean(KEY_SAVER, true)，不需要迁移代码，也不会改变任何已有 key 的名字。
+         */
+        val batterySaver: Boolean = true,
     )
 
     private val _state = MutableStateFlow(load())
@@ -42,6 +51,7 @@ class Settings private constructor(private val sp: SharedPreferences) {
             webKey = webKey,
             gatewayKey = gatewayKey,
             feedUrl = migrateFeed(sp.getString(KEY_FEED, null)),
+            batterySaver = sp.getBoolean(KEY_SAVER, true),
         )
     }
 
@@ -57,6 +67,14 @@ class Settings private constructor(private val sp: SharedPreferences) {
     fun setAllowLan(b: Boolean) { sp.edit().putBoolean(KEY_LAN, b).apply(); _state.value = _state.value.copy(allowLan = b) }
     fun setFeedUrl(u: String) { val v = u.trim(); sp.edit().putString(KEY_FEED, v).apply(); _state.value = _state.value.copy(feedUrl = v) }
     fun setGatewayKey(k: String) { val v = k.trim(); sp.edit().putString(KEY_GATEWAY_KEY, v).apply(); _state.value = _state.value.copy(gatewayKey = v) }
+    /** 省电档位开关。切换后立即取消旧档位排的闹钟/Job 并按新档位重排（KeepAlive.applyPowerProfile）。 */
+    fun setBatterySaver(b: Boolean) {
+        sp.edit().putBoolean(KEY_SAVER, b).apply()
+        _state.value = _state.value.copy(batterySaver = b)
+        val ctx = app ?: return
+        try { KeepAlive.applyPowerProfile(ctx) } catch (_: Exception) {}
+    }
+
     fun regenerateWebKey(): String { val k = genKey(); sp.edit().putString(KEY_WEB, k).apply(); _state.value = _state.value.copy(webKey = k); return k }
 
     val panelHost: String get() = if (_state.value.allowLan) "0.0.0.0" else "127.0.0.1"
@@ -71,12 +89,16 @@ class Settings private constructor(private val sp: SharedPreferences) {
         private const val KEY_WEB = "web_key"
         private const val KEY_GATEWAY_KEY = "gateway_key"
         private const val KEY_FEED = "feed_url"
+        private const val KEY_SAVER = "battery_saver"
 
         @Volatile private var INSTANCE: Settings? = null
 
         fun get(context: Context): Settings =
             INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Settings(context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)).also { INSTANCE = it }
+                INSTANCE ?: Settings(
+                    context.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE),
+                    context.applicationContext,
+                ).also { INSTANCE = it }
             }
 
         private val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
