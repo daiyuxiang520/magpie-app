@@ -8,11 +8,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +40,8 @@ fun PanelOverviewScreen(nav: NavController) {
     var state by remember { mutableStateOf<PanelApi.State?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    /** 正在执行操作的 agent id（行上转圈，防连点）。 */
+    var busyAgent by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -112,7 +117,21 @@ fun PanelOverviewScreen(nav: NavController) {
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
-                items(s.agents, key = { it.id.ifBlank { it.name } }) { a -> AgentRow(a) }
+                items(s.agents, key = { it.id.ifBlank { it.name } }) { a ->
+                    AgentRow(
+                        a,
+                        busy = busyAgent == a.id,
+                        onAction = { act ->
+                            scope.launch {
+                                busyAgent = a.id
+                                PanelApi.agentAction(nav.context, act, a.id)
+                                    .onSuccess { state = it }
+                                    .onFailure { error = it.message ?: it.javaClass.simpleName }
+                                busyAgent = null
+                            }
+                        },
+                    )
+                }
                 item(key = "openWeb") {
                     OutlinedButton(
                         onClick = { nav.navigate("panel") },
@@ -172,7 +191,9 @@ private fun NoticeCard(text: String) {
 }
 
 @Composable
-private fun AgentRow(a: PanelApi.Agent) {
+private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Unit) {
+    val clipboard = LocalClipboardManager.current
+    var menuOpen by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth(), shape = CardShape) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -216,6 +237,44 @@ private fun AgentRow(a: PanelApi.Agent) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+                Box {
+                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.MoreVert, "操作", modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (a.wired) {
+                            DropdownMenuItem(
+                                text = { Text("断开接入") },
+                                onClick = { menuOpen = false; onAction("disconnect") },
+                            )
+                        } else if (!a.cliMissing) {
+                            DropdownMenuItem(
+                                text = { Text("接入 magpie") },
+                                onClick = { menuOpen = false; onAction("connect") },
+                            )
+                        }
+                        a.command?.takeIf { it.isNotBlank() }?.let { cmd ->
+                            DropdownMenuItem(
+                                text = { Text("复制启动命令") },
+                                onClick = {
+                                    menuOpen = false
+                                    clipboard.setText(AnnotatedString(cmd))
+                                },
+                            )
+                        }
+                        if (a.stale > 0) {
+                            DropdownMenuItem(
+                                text = { Text("重写配置（reapply）") },
+                                onClick = { menuOpen = false; onAction("reapply") },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.width(4.dp))
             Text(
                 "${a.models?.shown ?: 0} 模型",
                 style = MaterialTheme.typography.labelMedium,

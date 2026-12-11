@@ -71,37 +71,57 @@ object PanelApi {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /**
-     * 拉一次 /api/state。挂 IO 线程；失败返回 Result.failure，调用方自行降级。
-     * 超时 6 秒：面板在本机 127.0.0.1，正常百毫秒级，6s 已经很宽。
-     */
+    /** 请求 URL 的公共拼法：带 k。 */
+    private fun stateUrl(s: Settings.Snapshot, path: String) =
+        URL("http://127.0.0.1:${s.panelPort}${path}${if (path.contains('?')) "&" else "?"}k=${s.webKey}")
+
+    /** 拉一次 state（GET /api/state）。 */
     suspend fun fetchState(ctx: Context): Result<State> = withContext(Dispatchers.IO) {
-        runCatching {
-            val s = Settings.get(ctx).state.value
-            val url = URL("http://127.0.0.1:${s.panelPort}/api/state?k=${s.webKey}")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 6000
-                readTimeout = 6000
-                requestMethod = "GET"
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                val code = conn.responseCode
-                if (code == 401) {
-                    throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
-                }
-                if (code != 200) {
-                    throw IllegalStateException("面板返回 HTTP $code")
-                }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                json.decodeFromString<State>(body)
-            } finally {
-                conn.disconnect()
-            }
-        }.onFailure { e ->
-            if (e !is IllegalStateException) {
-                LogBus.emit("[app] 面板状态读取失败: ${e.javaClass.simpleName}: ${e.message}")
-            }
+        runCatching { httpGet(ctx, "/api/state") }.mapBody()
+    }
+
+    /**
+     * 对某个 agent 执行操作（POST /api/agents/{action}/{id}）。
+     * action ∈ connect / disconnect / reapply / keep，无请求体，返回操作后的新 state。
+     */
+    suspend fun agentAction(ctx: Context, action: String, id: String): Result<State> =
+        withContext(Dispatchers.IO) {
+            runCatching { httpGet(ctx, "/api/agents/$action/$id", post = true) }.mapBody()
+        }
+
+    private fun httpGet(ctx: Context, path: String, post: Boolean = false): Pair<Int, String> {
+        val s = Settings.get(ctx).state.value
+        val conn = (stateUrl(s, path).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 6000
+            readTimeout = 6000
+            requestMethod = if (post) "POST" else "GET"
+            setRequestProperty("Accept", "application/json")
+            if (post) setRequestProperty("Content-Type", "application/json")
+        }
+        try {
+            val code = conn.responseCode
+            val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            return code to body
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** 统一把 (code, body) 变成 State 或带可读信息的失败。 */
+    private fun Result<Pair<Int, String>>.mapBody(): Result<State> = runCatching {
+        val (code, body) = getOrThrow()
+        when {
+            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+            code == 404 -> throw IllegalStateException("面板没有这个接口（404），可能是 magpie 版本较旧。")
+            code !in 200..299 -> throw IllegalStateException(
+                body.lineSequence().firstOrNull()?.take(120) ?: "面板返回 HTTP $code",
+            )
+            else -> json.decodeFromString<State>(body)
+        }
+    }.onFailure { e ->
+        if (e !is IllegalStateException) {
+            LogBus.emit("[app] 面板请求失败: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 }
