@@ -23,9 +23,47 @@ object GatewayKeys {
     fun file(ctx: Context): File =
         File(ctx.filesDir, "gateway/.config/magpie/caller-keys.json")
 
+    // ── mtime 缓存 ─────────────────────────────────────────────────────────────
+    // 首页每 2.5s 调一次 read()，而 caller-keys.json 只会在面板里建 key 时变。
+    // 命中时只做一次 stat，不读文件、不解析。
+
+    /** 文件指纹；文件不存在时用 (-1, -1)，「还没生成」这个状态也能被缓存。 */
+    private data class Stamp(val mtime: Long, val size: Long)
+
+    private class Cached(val path: String, val stamp: Stamp, val value: List<Key>)
+
+    private val cacheLock = Any()
+
+    @Volatile
+    private var cache: Cached? = null
+
+    private fun stampOf(f: File): Stamp {
+        val mtime = f.lastModified() // 不存在或读不到时返回 0
+        return if (mtime == 0L) Stamp(-1L, -1L) else Stamp(mtime, f.length())
+    }
+
+    /** 丢弃缓存；add() 成功（以及外部直接改过文件）后调用。 */
+    fun invalidateCache() {
+        synchronized(cacheLock) { cache = null }
+    }
+
     /** 读取全部可用网关密钥；文件不存在或格式异常时返回空列表。 */
     fun read(ctx: Context): List<Key> {
         val f = file(ctx)
+        // 先取指纹再读内容：取完指纹文件若又变了，下一轮必然失配重建，不会钉住旧内容。
+        val stamp = stampOf(f)
+        val path = f.path
+        synchronized(cacheLock) {
+            val hit = cache
+            if (hit != null && hit.path == path && hit.stamp == stamp) return hit.value
+        }
+        val value = parse(f)
+        synchronized(cacheLock) { cache = Cached(path, stamp, value) }
+        return value
+    }
+
+    /** 真正读盘+解析，只在缓存未命中时跑。 */
+    private fun parse(f: File): List<Key> {
         if (!f.exists()) return emptyList()
         return try {
             val arr = JSONArray(f.readText())
@@ -57,6 +95,7 @@ object GatewayKeys {
         return try {
             f.parentFile?.mkdirs()
             f.writeText(arr.toString(2))
+            invalidateCache() // 刚写过文件，首页/设置页下一轮必须看到新 key
             true
         } catch (_: Exception) { false }
     }

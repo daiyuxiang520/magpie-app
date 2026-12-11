@@ -36,9 +36,46 @@ object Providers {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
 
+    // ── mtime 缓存 ─────────────────────────────────────────────────────────────
+    // 首页每 2.5s 调一次 list()，而这几个文件几小时才变一次。命中时只做 3 次 stat，
+    // 不读文件、不解析。进程内有效，不落盘。
+
+    /** 单个数据文件的指纹；文件不存在时用 (-1, -1)，这样「还没生成」也能被正确缓存。 */
+    private data class Stamp(val mtime: Long, val size: Long)
+
+    private class Cached(val dir: String, val stamps: List<Stamp>, val value: List<Provider>)
+
+    private val cacheLock = Any()
+
+    @Volatile
+    private var cache: Cached? = null
+
+    private fun stampOf(f: File): Stamp {
+        val mtime = f.lastModified() // 不存在或读不到时返回 0
+        return if (mtime == 0L) Stamp(-1L, -1L) else Stamp(mtime, f.length())
+    }
+
+    /** 三个数据源文件，顺序固定（缓存键按这个顺序比对）。 */
+    private fun sourceFiles(context: Context): List<File> {
+        val gm = GatewayManager.get(context)
+        val dir = gm.configDir()
+        return listOf(
+            File(dir, "plugin-providers.json"),
+            File(dir, "plugin-auth.json"),
+            gm.providersFile(),
+        )
+    }
+
+    /**
+     * 丢弃缓存。add()/remove() 成功后必须调用，否则加完供应商首页要等文件 mtime
+     * 自己变（或根本不变）才刷新；配置导入这类外部直接改文件的路径也应调用。
+     */
+    fun invalidateCache() {
+        synchronized(cacheLock) { cache = null }
+    }
+
     /** magpie 面板里注册的插件供应商目录：id → 显示名。 */
-    private fun pluginNames(context: Context): Map<String, String> {
-        val f = File(GatewayManager.get(context).configDir(), "plugin-providers.json")
+    private fun pluginNames(f: File): Map<String, String> {
         if (!f.exists()) return emptyMap()
         return try {
             val arr = json.parseToJsonElement(f.readText()).jsonArray
@@ -52,8 +89,7 @@ object Providers {
     }
 
     /** 已登录的供应商（plugin-auth.json 的顶层键）。 */
-    private fun authedIds(context: Context): Set<String> {
-        val f = File(GatewayManager.get(context).configDir(), "plugin-auth.json")
+    private fun authedIds(f: File): Set<String> {
         if (!f.exists()) return emptySet()
         return try {
             json.parseToJsonElement(f.readText()).jsonObject.keys
@@ -65,10 +101,29 @@ object Providers {
      *  - providers.json：CLI 里手工添加的 API key 供应商
      *  - plugin-auth.json：面板里 OAuth 登录的插件供应商（WorkBuddy / Trae / Qoder 等）
      * 面板才是账号的真实来源，只读 providers.json 会显示成一堆空 key。
+     *
+     * 带 mtime+length 缓存：三个源文件的指纹都没变就直接返回上次的结果。
      */
     fun list(context: Context): List<Provider> {
-        val names = pluginNames(context)
-        val authed = authedIds(context)
+        // 取路径会碰 GatewayManager 伴生对象的锁，先做完再进自己的锁，避免锁嵌套。
+        val files = sourceFiles(context)
+        // 先取指纹、再读内容：如果取完指纹文件又变了，下一轮必然失配重建。
+        // 最坏情况是多解析一次，不会把旧内容永久钉在缓存里。
+        val stamps = files.map(::stampOf)
+        val dir = files[0].parent.orEmpty()
+        synchronized(cacheLock) {
+            val hit = cache
+            if (hit != null && hit.dir == dir && hit.stamps == stamps) return hit.value
+        }
+        val value = build(files)
+        synchronized(cacheLock) { cache = Cached(dir, stamps, value) }
+        return value
+    }
+
+    /** 真正读盘+解析的那一段，只在缓存未命中时跑。 */
+    private fun build(files: List<File>): List<Provider> {
+        val names = pluginNames(files[0])
+        val authed = authedIds(files[1])
         val out = LinkedHashMap<String, Provider>()
         // 先按主 id 聚合账号数：workbuddy 与 workbuddy#xxxx 属于同一供应商
         val counts = LinkedHashMap<String, Int>()
@@ -79,7 +134,7 @@ object Providers {
         counts.forEach { (id, n) ->
             out[id] = Provider(id = id, name = names[id] ?: id, key = null, loggedIn = true, accounts = n)
         }
-        val f = GatewayManager.get(context).providersFile()
+        val f = files[2]
         if (f.exists()) {
             val cli = try { json.decodeFromString<Root>(f.readText()).providers } catch (_: Exception) { emptyList() }
             cli.forEach { p ->
@@ -120,7 +175,10 @@ object Providers {
             p.outputStream.use { it.write((key.trim() + "\n").toByteArray()) }
             val out = p.inputStream.bufferedReader().readText()
             val code = p.waitFor()
-            if (code == 0) Result.success(out.trim()) else Result.failure(Exception(out.takeLast(400)))
+            if (code == 0) {
+                invalidateCache() // CLI 刚写过 providers.json，别让首页继续吃旧缓存
+                Result.success(out.trim())
+            } else Result.failure(Exception(out.takeLast(400)))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -138,7 +196,10 @@ object Providers {
             val p = pb.start()
             val out = p.inputStream.bufferedReader().readText()
             val code = p.waitFor()
-            if (code == 0) Result.success(out.trim()) else Result.failure(Exception(out.takeLast(400)))
+            if (code == 0) {
+                invalidateCache()
+                Result.success(out.trim())
+            } else Result.failure(Exception(out.takeLast(400)))
         } catch (e: Exception) { Result.failure(e) }
     }
 
