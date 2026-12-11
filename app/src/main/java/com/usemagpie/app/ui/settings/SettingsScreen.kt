@@ -3,7 +3,10 @@ package com.usemagpie.app.ui.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings as SysSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -24,8 +27,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -56,6 +62,15 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
     var dailyFailLimit by remember(s.dailyFailLimit) { mutableStateOf(s.dailyFailLimit.toString()) }
     val dynamicColor by UiPrefs.dynamic.collectAsState()
 
+    // 搜索：只渲染标题 / hint / 关键词命中关键词的分组。
+    // remember(q) 缓存过滤结果，输入时只重算一次，不在每帧里扫字符串。
+    var query by remember { mutableStateOf("") }
+    val q = query.trim()
+    val visibleKeys: Set<String>? = remember(q) {
+        if (q.isBlank()) null else SETTINGS_GROUPS.filter { it.matches(q) }.map { it.key }.toSet()
+    }
+    fun shown(key: String): Boolean = visibleKeys == null || key in visibleKeys
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -77,8 +92,14 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
 
+            // ── 搜索 ──
+            item(key = "search") { SearchField(query) { query = it } }
+            if (visibleKeys != null && visibleKeys.isEmpty()) {
+                item(key = "searchEmpty") { NoMatchHint(q) }
+            }
+
             // ── 端口 ──
-            item(key = "ports") {
+            if (shown("ports")) item(key = "ports") {
                 SectionCard(icon = Icons.Default.SettingsEthernet, title = "端口", hint = "改完需重启网关生效") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CompactField(
@@ -111,7 +132,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             }
 
             // ── 运行 ──
-            item(key = "run") {
+            if (shown("run")) item(key = "run") {
                 SectionCard(icon = Icons.Default.PlayCircleOutline, title = "运行") {
                     ToggleRow("开机自启", "设备重启后自动拉起网关", s.autoStart) { vm.setAutoStart(it) }
                     RowDivider()
@@ -152,7 +173,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             }
 
             // ── 外观 ──
-            item(key = "appearance") {
+            if (shown("appearance")) item(key = "appearance") {
                 SectionCard(icon = Icons.Default.Palette, title = "外观") {
                     ToggleRow(
                         "跟随系统动态取色",
@@ -163,7 +184,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             }
 
             // ── 访问密钥 ──
-            item(key = "webKey") {
+            if (shown("webKey")) item(key = "webKey") {
                 SectionCard(icon = Icons.Default.VpnKey, title = "访问密钥") {
                     KeyLine(
                         name = "面板 key",
@@ -199,21 +220,109 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             }
 
             // ── DSH Go 接入 ──
-            item(key = "gatewayKey") {
+            if (shown("gatewayKey")) item(key = "gatewayKey") {
                 GatewayKeySection(vm, s.gatewayKey, s.gatewayPort, snackbar, scope)
             }
 
             // ── 配置备份 ──
-            item(key = "backup") { BackupSection(ctx, snackbar, scope) }
+            if (shown("backup")) item(key = "backup") { BackupSection(ctx, snackbar, scope) }
 
             // ── 版本 ──
-            item(key = "version") { VersionSection(vm, snackbar, scope) }
+            if (shown("version")) item(key = "version") { VersionSection(vm, snackbar, scope) }
 
             // ── 网关二进制 ──
-            item(key = "gatewayBin") { GatewayUpdateSection(vm, snackbar, scope) }
+            if (shown("gatewayBin")) item(key = "gatewayBin") { GatewayUpdateSection(vm, snackbar, scope) }
 
             // ── 后台保活 ──
-            item(key = "keepAlive") { KeepAliveSection(ctx) }
+            if (shown("keepAlive")) item(key = "keepAlive") { KeepAliveSection(ctx) }
+
+            // ── 保活体检（4 项权限集中一处，缺哪项点哪项） ──
+            if (shown("keepHealth")) item(key = "keepHealth") { KeepHealthSection(ctx) }
+        }
+    }
+}
+
+/**
+ * 设置页分组的可搜索元数据。
+ *
+ * [hint] 是卡片右上角那句灰字（分组本身没写灰字的，这里是概括文案，只用于搜索），
+ * [keywords] 只用于搜索：很多分组标题很短，用户想搜「限额」「局域网」「加密」时得靠关键词命中。
+ */
+private data class SettingsGroup(
+    val key: String,
+    val title: String,
+    val hint: String,
+    val keywords: String,
+) {
+    fun matches(q: String): Boolean =
+        title.contains(q, ignoreCase = true) ||
+            hint.contains(q, ignoreCase = true) ||
+            keywords.contains(q, ignoreCase = true)
+}
+
+private val SETTINGS_GROUPS = listOf(
+    SettingsGroup("ports", "端口", "改完需重启网关生效", "port 端口 端口号 面板 网关"),
+    SettingsGroup("run", "运行", "开机自启 / 局域网 / 限额", "自启 开机 局域网 lan 限额 上限 请求 失败"),
+    SettingsGroup("appearance", "外观", "动态取色", "外观 主题 颜色 取色 动态 壁纸"),
+    SettingsGroup("webKey", "访问密钥", "面板 key", "key 密钥 面板 地址 复制 重置"),
+    SettingsGroup("gatewayKey", "DSH Go 接入", "网关密钥", "dsh go 网关 密钥 连接 测试"),
+    SettingsGroup("backup", "配置备份", "导出 / 导入 / 加密", "备份 导出 导入 加密 密码 json"),
+    SettingsGroup("version", "版本", "检查更新", "版本 更新 app 升级"),
+    SettingsGroup("gatewayBin", "网关二进制", "单独更新 / 回退", "网关 二进制 更新 回退 下载"),
+    SettingsGroup("keepAlive", "后台保活", "自启动白名单", "保活 后台 自启动 白名单 应用详情 守护"),
+    SettingsGroup("keepHealth", "保活体检", "悬浮图层 / 电池 / 闹钟 / 通知", "体检 权限 悬浮 图层 电池 优化 精确 闹钟 通知"),
+)
+
+/** 设置页顶部搜索框：单行 + 放大镜 + 有内容时给清空按钮。 */
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        singleLine = true,
+        placeholder = {
+            Text(
+                "搜索设置项",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        },
+        leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onChange("") }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Default.Clear, "清空", Modifier.size(18.dp))
+                }
+            }
+        },
+        textStyle = MaterialTheme.typography.bodyMedium,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun NoMatchHint(q: String) {
+    Card(shape = CardShape, modifier = Modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                Icons.Default.Search, null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text("没有匹配的设置项", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "「$q」没有命中标题或说明，换个词试试",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }
@@ -572,31 +681,23 @@ private fun GatewayUpdateSection(
     }
 }
 
-/** 后台保活状态。 */
+/**
+ * 后台保活说明卡。
+ *
+ * 原来这张卡里的「电池优化豁免 / 常驻悬浮图层」两行状态已经挪进下面的「保活体检」卡
+ * （和精确闹钟、通知权限放在一起，4 项一处看全）。这里保留四层守护说明和两个跳转按钮：
+ * 自启动白名单（厂商 ROM 必需）与应用详情（清理缓存 / 强制停止）在体检卡里没有替代入口。
+ */
 @Composable
 private fun KeepAliveSection(ctx: Context) {
-    var batteryOk by remember { mutableStateOf(KeepAlive.isIgnoringBattery(ctx)) }
-    var overlayOk by remember { mutableStateOf(KeepAlive.canDrawOverlay(ctx)) }
-
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
-            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                batteryOk = KeepAlive.isIgnoringBattery(ctx)
-                overlayOk = KeepAlive.canDrawOverlay(ctx)
-            }
-        }
-        lifecycle.addObserver(obs)
-        onDispose { lifecycle.removeObserver(obs) }
-    }
-
     SectionCard(icon = Icons.Default.Shield, title = "后台保活") {
-        StatusLine("电池优化豁免", batteryOk) { KeepAlive.openAppDetails(ctx) }
-        StatusLine("常驻悬浮图层", overlayOk) {
-            if (overlayOk) KeepAlive.openAppDetails(ctx) else KeepAlive.openOverlaySettings(ctx)
-        }
         Text(
             "前台服务 + 10 秒看门狗 + 5 分钟闹钟 + JobScheduler 四层守护。缺任一项后台都可能被冻结。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "4 项系统权限的当前状态与一键跳转在下方「保活体检」卡片里。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -611,51 +712,209 @@ private fun KeepAliveSection(ctx: Context) {
     }
 }
 
+/**
+ * 保活体检：悬浮图层 / 电池优化 / 精确闹钟 / 通知权限 4 项集中成一张卡。
+ *
+ * 状态在 ON_RESUME 时重读 —— 用户点「去开启」跳系统页、给完权限回来，数字要立刻变绿。
+ */
 @Composable
-private fun StatusLine(label: String, ok: Boolean, onFix: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun KeepHealthSection(ctx: Context) {
+    var overlayOk by remember { mutableStateOf(KeepAlive.canDrawOverlay(ctx)) }
+    var batteryOk by remember { mutableStateOf(KeepAlive.isIgnoringBattery(ctx)) }
+    var alarmOk by remember { mutableStateOf(KeepAlive.canScheduleExactAlarms(ctx)) }
+    var notifyOk by remember { mutableStateOf(notificationsEnabled(ctx)) }
+
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                overlayOk = KeepAlive.canDrawOverlay(ctx)
+                batteryOk = KeepAlive.isIgnoringBattery(ctx)
+                alarmOk = KeepAlive.canScheduleExactAlarms(ctx)
+                notifyOk = notificationsEnabled(ctx)
+            }
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs) }
+    }
+
+    val allOk = overlayOk && batteryOk && alarmOk && notifyOk
+
+    SectionCard(
+        icon = Icons.Default.CheckCircle,
+        title = "保活体检",
+        hint = if (allOk) "全部就绪" else "缺一项就可能被系统冻结",
+    ) {
+        if (allOk) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.CheckCircle, null,
+                    tint = MagpieStatus.success,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "保活配置已完成",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MagpieStatus.success,
+                )
+            }
+        }
+        HealthRow("常驻悬浮图层", "前台服务在后台持续可见", overlayOk) {
+            KeepAlive.openOverlaySettings(ctx)
+        }
+        HealthRow("忽略电池优化", "不在白名单里会被 Doze 冻结", batteryOk) {
+            openBatteryOptimizationSettings(ctx)
+        }
+        HealthRow("精确闹钟", "兜底闹钟需要精确调度", alarmOk) {
+            openExactAlarmSettings(ctx)
+        }
+        HealthRow("通知权限", "前台服务通知被关会掉保活权重", notifyOk) {
+            openNotificationSettings(ctx)
+        }
+    }
+}
+
+/** 体检行：绿/橙圆点 + 名称/说明 + 右侧「去开启」（已就绪则显示禁用的「已开启」）。 */
+@Composable
+private fun HealthRow(label: String, hint: String, ok: Boolean, onFix: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(7.dp)
+            Modifier.size(8.dp)
                 .background(if (ok) MagpieStatus.success else MagpieStatus.warning, RoundedCornerShape(4.dp)),
         )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            "$label · ${if (ok) "已开启" else "未开启"}",
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (!ok) TextButton(onClick = onFix) { Text("去开启", style = MaterialTheme.typography.labelMedium) }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        if (ok) {
+            TextButton(onClick = {}, enabled = false) {
+                Text("已开启", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        } else {
+            TextButton(onClick = onFix) {
+                Text("去开启", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
     }
+}
+
+/** 通知总开关（AndroidX 封装，覆盖 4.4+）。 */
+private fun notificationsEnabled(ctx: Context): Boolean =
+    NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+
+/** 电池优化豁免：优先直接为本应用申请，失败退到列表页，再失败退应用详情。 */
+private fun openBatteryOptimizationSettings(ctx: Context) {
+    try {
+        ctx.startActivity(
+            Intent(SysSettings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return
+    } catch (_: Exception) { }
+    try {
+        ctx.startActivity(
+            Intent(SysSettings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return
+    } catch (_: Exception) { }
+    KeepAlive.openAppDetails(ctx)
+}
+
+/** 精确闹钟授权页（Android 12+ 才有这个系统页，14 上默认不给）。 */
+private fun openExactAlarmSettings(ctx: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        try {
+            ctx.startActivity(
+                Intent(SysSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        } catch (_: Exception) { }
+    }
+    KeepAlive.openAppDetails(ctx)
+}
+
+/** 本应用的通知设置页（Android 8+），失败退到应用详情。 */
+private fun openNotificationSettings(ctx: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        try {
+            ctx.startActivity(
+                Intent(SysSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(SysSettings.EXTRA_APP_PACKAGE, ctx.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            return
+        } catch (_: Exception) { }
+    }
+    KeepAlive.openAppDetails(ctx)
 }
 
 /**
  * 「备份」区块：把设置 / 渠道 / 网关密钥导出成一个 JSON，或从备份写回。
  *
  * 两个按钮都用 SAF（CreateDocument / OpenDocument），拿到的是一次性 Uri，不需要任何存储权限。
- * 导入前必须过一次确认框：它会覆盖当前设置并合并渠道配置，而且备份文件里 key 是明文。
+ * 导入前必须过一次确认框：它会覆盖当前设置并合并渠道配置。
+ *
+ * 加密备份（开关默认关，老行为不变）：
+ *  - 导出：开关开且密码非空 → [ConfigBackup.exportEncrypted]；否则走原来的 [ConfigBackup.exportTo]。
+ *    密码为空时点导出直接提示，不静默降级成明文 —— 用户以为加密了其实没有，比不给导出更糟。
+ *  - 导入：先把文件读成文本，用 [ConfigBackup.isEncrypted] 判断是否加密；加密的在确认框里
+ *    要求填密码，再调 [ConfigBackup.importJson]（明文走同一条路，password 传 null）。
+ *    不能用 [ConfigBackup.importFrom]：它不知道密码，加密文件进去只会解析失败。
+ *
  * 导入是同步文件 IO，放 Dispatchers.IO，别卡住设置页的滚动。
  */
 @Composable
 private fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: CoroutineScope) {
-    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    var pendingImport by remember { mutableStateOf<PendingBackup?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // 加密开关与密码只在内存里：不落盘，App 重启后要重填（避免把密码写进 prefs）
+    var encrypt by remember { mutableStateOf(false) }
+    var pwd by remember { mutableStateOf("") }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(ConfigBackup.MIME),
     ) { uri ->
         if (uri != null) {
-            val r = ConfigBackup.exportTo(ctx, uri)
-            val msg = r.getOrNull()?.let { ctx.getString(R.string.backup_export_ok, it) }
-                ?: ctx.getString(R.string.backup_export_fail, r.exceptionOrNull()?.message ?: "未知错误")
-            scope.launch { snackbar.showSnackbar(msg) }
+            val useEncrypt = encrypt
+            val usePwd = pwd
+            scope.launch {
+                val msg = withContext(Dispatchers.IO) { exportBackup(ctx, uri, useEncrypt, usePwd) }
+                snackbar.showSnackbar(msg)
+            }
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) pendingImport = uri }
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val loaded = withContext(Dispatchers.IO) { readBackup(ctx, uri) }
+                if (loaded == null) {
+                    snackbar.showSnackbar("读取备份文件失败")
+                } else {
+                    pendingImport = loaded
+                }
+            }
+        }
+    }
 
     SectionCard(
         icon = Icons.Default.SaveAlt,
@@ -667,12 +926,44 @@ private fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Coro
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        ToggleRow(
+            label = "用密码加密",
+            hint = "开启后导出为加密 JSON，导入时必须输入同一密码",
+            checked = encrypt,
+        ) { on ->
+            encrypt = on
+            if (!on) pwd = ""   // 关掉就清空，避免下次误用上次的密码
+        }
+        if (encrypt) {
+            OutlinedTextField(
+                value = pwd,
+                onValueChange = { pwd = it },
+                label = { Text("备份密码", style = MaterialTheme.typography.labelSmall) },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                textStyle = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
-                onClick = { exportLauncher.launch(ConfigBackup.suggestedFileName()) },
+                onClick = {
+                    if (encrypt && pwd.isBlank()) {
+                        scope.launch { snackbar.showSnackbar("请先设置密码") }
+                    } else {
+                        exportLauncher.launch(ConfigBackup.suggestedFileName())
+                    }
+                },
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
-            ) { Text(stringResource(R.string.backup_export), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
+            ) {
+                Text(
+                    if (encrypt) "加密导出" else stringResource(R.string.backup_export),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                )
+            }
             FilledTonalButton(
                 onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
                 shape = RoundedCornerShape(10.dp),
@@ -680,25 +971,55 @@ private fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Coro
             ) { Text(stringResource(R.string.backup_import), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
         }
         Text(
-            stringResource(R.string.backup_plaintext_warn),
+            if (encrypt) "密码只保存在内存里，App 重启后需重填；密码丢失则该备份无法恢复。"
+            else stringResource(R.string.backup_plaintext_warn),
             style = MaterialTheme.typography.labelSmall,
-            color = MagpieStatus.warning,
+            color = if (encrypt) MaterialTheme.colorScheme.onSurfaceVariant else MagpieStatus.warning,
         )
     }
 
     val target = pendingImport
     if (target != null) {
+        // 加密文件的密码：默认沿用卡片里已填的，也可以在弹窗里改
+        var pwdInput by remember(target) { mutableStateOf(pwd) }
+        val needPwd = target.encrypted
         AlertDialog(
             onDismissRequest = { if (!busy) pendingImport = null },
             title = { Text(stringResource(R.string.backup_import_confirm_title)) },
-            text = { Text(stringResource(R.string.backup_import_confirm_msg)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.backup_import_confirm_msg))
+                    if (needPwd) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "这是加密备份，请输入导出时设置的密码",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(
+                            value = pwdInput,
+                            onValueChange = { pwdInput = it },
+                            label = { Text("备份密码", style = MaterialTheme.typography.labelSmall) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
             confirmButton = {
                 TextButton(
-                    enabled = !busy,
+                    enabled = !busy && (!needPwd || pwdInput.isNotBlank()),
                     onClick = {
                         busy = true
+                        val p = if (needPwd) pwdInput else null
                         scope.launch {
-                            val r = withContext(Dispatchers.IO) { ConfigBackup.importFrom(ctx, target) }
+                            val r = withContext(Dispatchers.IO) {
+                                ConfigBackup.importJson(ctx, target.text, p)
+                            }
                             // 导入只是改了磁盘：网关的渠道表/密钥/面板 key 都是启动时读进内存的，
                             // 网关在跑就必须让它按新配置重启，否则下一次面板保存会把导入的配置写回去。
                             val restarted = r.ok && ConfigBackup.restartGatewayIfRunning(ctx)
@@ -729,13 +1050,56 @@ private fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Coro
     }
 }
 
-/** 导入失败的三种文案：schema 不支持 / 解析失败 / 读写失败。 */
-private fun importFailText(ctx: Context, r: ConfigBackup.ImportResult): String =
-    when (r.fail) {
-        ConfigBackup.Fail.UNSUPPORTED -> ctx.getString(R.string.backup_import_schema, r.message)
-        ConfigBackup.Fail.PARSE -> ctx.getString(R.string.backup_import_parse, r.message)
-        else -> ctx.getString(R.string.backup_import_io, r.message)
+/** 已读进内存的待导入备份：文本 + 是否加密（密码在确认框里补）。 */
+private data class PendingBackup(val text: String, val encrypted: Boolean)
+
+/** 读 SAF 文件并判断是否加密；读不出来返回 null。 */
+private fun readBackup(ctx: Context, uri: Uri): PendingBackup? = try {
+    val text = ctx.contentResolver.openInputStream(uri)?.use {
+        it.readBytes().toString(Charsets.UTF_8)
     }
+    if (text == null) null else PendingBackup(text, ConfigBackup.isEncrypted(text))
+} catch (_: Exception) {
+    null
+}
+
+/**
+ * 导出并写进 SAF 文件，返回给用户看的文案。
+ * 明文走 [ConfigBackup.exportTo]（保留原来的「设置 8 项 · 渠道 N 个」提示），加密自己拼文本再写。
+ */
+private fun exportBackup(ctx: Context, uri: Uri, encrypt: Boolean, pwd: String): String {
+    if (!encrypt) {
+        val r = ConfigBackup.exportTo(ctx, uri)
+        return r.getOrNull()?.let { ctx.getString(R.string.backup_export_ok, it) }
+            ?: ctx.getString(R.string.backup_export_fail, r.exceptionOrNull()?.message ?: "未知错误")
+    }
+    val text = try {
+        ConfigBackup.exportEncrypted(ctx, pwd)
+    } catch (e: Exception) {
+        return "导出失败：${e.message ?: e.javaClass.simpleName}"
+    }
+    val out = try {
+        ctx.contentResolver.openOutputStream(uri, "wt")
+    } catch (e: Exception) {
+        null
+    } ?: return "导出失败：无法写入所选文件"
+    return try {
+        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+        "已导出加密备份（导入时需要同一密码）"
+    } catch (e: Exception) {
+        "导出失败：${e.message ?: e.javaClass.simpleName}"
+    }
+}
+
+/** 导入失败的文案：schema 不支持 / 解析失败 / 密码错误 / 读写失败。 */
+private fun importFailText(ctx: Context, r: ConfigBackup.ImportResult): String = when {
+    r.fail == ConfigBackup.Fail.UNSUPPORTED -> ctx.getString(R.string.backup_import_schema, r.message)
+    r.fail == ConfigBackup.Fail.PARSE -> ctx.getString(R.string.backup_import_parse, r.message)
+    // 密码错误在 core 层也报 Fail.IO（「密码不正确或文件已损坏」），
+    // 套「读取文件失败」会误导用户去查文件，这里原样透出
+    r.message.contains("密码") -> "导入失败：${r.message}"
+    else -> ctx.getString(R.string.backup_import_io, r.message)
+}
 
 // ── 工具 ──
 
