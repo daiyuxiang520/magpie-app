@@ -117,6 +117,14 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                         "允许局域网访问", "同网段设备可用 http://手机IP:${s.panelPort} 打开面板",
                         s.allowLan,
                     ) { vm.setAllowLan(it) }
+                    RowDivider()
+                    ToggleRow(
+                        "省电优先",
+                        if (s.batterySaver)
+                            "空闲 10 分钟放锁、闹钟 30 分钟；最坏要等兜底唤醒才响应请求。关掉＝永久持锁、5 分钟闹钟，响应最快但更耗电"
+                        else "已关闭：永久持锁 + 5 分钟精确闹钟，响应最快",
+                        s.batterySaver,
+                    ) { vm.setBatterySaver(it) }
                 }
             }
 
