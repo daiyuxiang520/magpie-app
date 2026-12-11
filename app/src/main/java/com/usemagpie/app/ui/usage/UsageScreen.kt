@@ -1,17 +1,22 @@
 package com.usemagpie.app.ui.usage
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -23,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.usemagpie.app.core.Usage
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val CardShape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
@@ -33,13 +39,40 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
     val days by vm.days.collectAsStateWithLifecycle()
     val summary by vm.summary.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    // SAF 建文件：用户选好位置后把 CSV 写进去
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val text = vm.exportCsv()
+            val ok = runCatching {
+                ctx.contentResolver.openOutputStream(uri, "wt")?.use {
+                    it.write(text.toByteArray(Charsets.UTF_8))
+                } != null
+            }.getOrDefault(false)
+            Toast.makeText(
+                ctx,
+                if (ok) "已导出 ${vm.days.value} 天明细" else "导出失败",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("用量") },
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
-                actions = { IconButton(onClick = { vm.load() }, enabled = !loading) { Icon(Icons.Default.Refresh, "刷新") } },
+                actions = {
+                    IconButton(onClick = { exportLauncher.launch(vm.csvFileName()) }) {
+                        Icon(Icons.Default.FileDownload, "导出 CSV")
+                    }
+                    IconButton(onClick = { vm.load() }, enabled = !loading) { Icon(Icons.Default.Refresh, "刷新") }
+                },
             )
         },
     ) { pad ->

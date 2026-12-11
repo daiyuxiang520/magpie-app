@@ -112,4 +112,46 @@ object Usage {
         v >= 1_000 -> "%.1fK".format(v / 1_000.0)
         else -> v.toString()
     }
+
+    /**
+     * 把最近 [days] 天的请求明细导出成 CSV 文本（带 UTF-8 BOM，Excel 直接打开不乱码）。
+     * 区间口径与 [summarize] 完全一致：本地时区、含今天往前推 days-1 天。
+     * 只在这里拼字符串，写文件交给调用方（SAF），保持本类无副作用。
+     */
+    fun exportCsv(context: Context, days: Int): String {
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val from = today.minusDays((days - 1).toLong())
+        val rows = allRows(context).filter {
+            try {
+                val d = Instant.parse(it.t).atZone(zone).toLocalDate()
+                !d.isBefore(from) && !d.isAfter(today)
+            } catch (_: Exception) { false }
+        }
+        val sb = StringBuilder(rows.size * 128 + 256)
+        sb.append('\uFEFF') // UTF-8 BOM
+        sb.append("时间,模型,供应商,Agent,状态,耗时(ms),输入token,输出token,cache_read,cache_write,接口\n")
+        for (r in rows) {
+            sb.append(csvCell(r.t)).append(',')
+            sb.append(csvCell(r.model.ifBlank { r.kind })).append(',')
+            sb.append(csvCell(r.provider)).append(',')
+            sb.append(csvCell(r.agent)).append(',')
+            sb.append(r.status).append(',')
+            sb.append(r.ms).append(',')
+            sb.append(r.inTok).append(',')
+            sb.append(r.outTok).append(',')
+            sb.append(r.cacheRead).append(',')
+            sb.append(r.cacheWrite).append(',')
+            sb.append(csvCell(r.ep)).append('\n')
+        }
+        return sb.toString()
+    }
+
+    /** CSV 单元格转义：含逗号/引号/换行时用双引号包裹，内部引号翻倍。 */
+    private fun csvCell(raw: String): String {
+        val s = raw.trim()
+        return if (s.isEmpty() || s.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"" + s.replace("\"", "\"\"") + "\""
+        } else s
+    }
 }
