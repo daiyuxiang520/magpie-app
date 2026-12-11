@@ -32,6 +32,20 @@ object Usage {
 
     data class ProviderAgg(val provider: String, val req: Long, val inTok: Long, val outTok: Long, val fail: Long)
     data class ModelAgg(val model: String, val req: Long, val inTok: Long, val outTok: Long)
+
+    /**
+     * 单日明细：日期（MM-dd）+ 请求/成功/失败/入 token/出 token。
+     * 只给「按天明细表」用；[Summary.byDay] 的柱状图数据保持不变。
+     */
+    data class DayAgg(
+        val day: String,
+        val req: Long,
+        val ok: Long,
+        val fail: Long,
+        val inTok: Long,
+        val outTok: Long,
+    )
+
     data class Summary(
         val from: LocalDate,
         val to: LocalDate,
@@ -43,6 +57,8 @@ object Usage {
         val byProvider: List<ProviderAgg>,
         val byModel: List<ModelAgg>,
         val byDay: List<Pair<String, Long>>,
+        /** 与 [byDay] 同序同长度，逐日补齐窗口内的空白天（req = 0）。 */
+        val byDayDetail: List<DayAgg> = emptyList(),
     )
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -73,7 +89,7 @@ object Usage {
         var inTok = 0L; var outTok = 0L; var ok = 0L; var fail = 0L
         val provMap = LinkedHashMap<String, LongArray>() // req,in,out,fail
         val modelMap = LinkedHashMap<String, LongArray>() // req,in,out
-        val dayMap = LinkedHashMap<String, Long>()
+        val dayMap = LinkedHashMap<String, LongArray>() // req,ok,fail,in,out
         val dayFmt = DateTimeFormatter.ofPattern("MM-dd")
 
         for (r in rows) {
@@ -87,7 +103,10 @@ object Usage {
             mv[0]++; mv[1] += r.inTok; mv[2] += r.outTok
             try {
                 val d = Instant.parse(r.t).atZone(zone).toLocalDate().format(dayFmt)
-                dayMap[d] = (dayMap[d] ?: 0L) + 1L
+                val dv = dayMap.getOrPut(d) { LongArray(5) }
+                dv[0]++
+                if (isOk) dv[1]++ else dv[2]++
+                dv[3] += r.inTok; dv[4] += r.outTok
             } catch (_: Exception) {}
         }
 
@@ -97,14 +116,30 @@ object Usage {
             .map { ModelAgg(it.key, it.value[0], it.value[1], it.value[2]) }
 
         val byDay = ArrayList<Pair<String, Long>>()
+        val byDayDetail = ArrayList<DayAgg>()
         var d = from
         while (!d.isAfter(today)) {
             val key = d.format(dayFmt)
-            byDay.add(key to (dayMap[key] ?: 0L))
+            val dv = dayMap[key]
+            val req = dv?.get(0) ?: 0L
+            byDay.add(key to req)
+            byDayDetail.add(
+                DayAgg(
+                    day = key,
+                    req = req,
+                    ok = dv?.get(1) ?: 0L,
+                    fail = dv?.get(2) ?: 0L,
+                    inTok = dv?.get(3) ?: 0L,
+                    outTok = dv?.get(4) ?: 0L,
+                )
+            )
             d = d.plusDays(1)
         }
 
-        return Summary(from, today, rows.size.toLong(), ok, fail, inTok, outTok, byProvider, byModel, byDay)
+        return Summary(
+            from, today, rows.size.toLong(), ok, fail, inTok, outTok,
+            byProvider, byModel, byDay, byDayDetail,
+        )
     }
 
     fun fmtTokens(v: Long): String = when {

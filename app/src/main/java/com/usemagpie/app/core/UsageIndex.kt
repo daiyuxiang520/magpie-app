@@ -218,14 +218,11 @@ object UsageIndex {
         var inTok = 0L; var outTok = 0L; var ok = 0L; var fail = 0L
         val provMap = LinkedHashMap<String, LongArray>()
         val modelMap = LinkedHashMap<String, LongArray>()
-        val dayMap = LinkedHashMap<String, Long>()
 
         for ((d, agg) in daily) {
             if (d.isBefore(from) || d.isAfter(today)) continue
             ok += agg.ok; fail += agg.fail
             inTok += agg.inTok; outTok += agg.outTok
-            val dk = d.format(dayFmt)
-            dayMap[dk] = (dayMap[dk] ?: 0L) + agg.req
             for ((k, v) in agg.prov) {
                 val t = provMap.getOrPut(k) { LongArray(4) }
                 for (i in 0..3) t[i] += v[i]
@@ -242,13 +239,28 @@ object UsageIndex {
             .map { Usage.ModelAgg(it.key, it.value[0], it.value[1], it.value[2]) }
 
         val byDay = ArrayList<Pair<String, Long>>()
+        val byDayDetail = ArrayList<Usage.DayAgg>()
         var d = from
         while (!d.isAfter(today)) {
             val key = d.format(dayFmt)
-            byDay.add(key to (dayMap[key] ?: 0L))
+            val agg = daily[d]
+            byDay.add(key to (agg?.req ?: 0L))
+            byDayDetail.add(
+                Usage.DayAgg(
+                    day = key,
+                    req = agg?.req ?: 0L,
+                    ok = agg?.ok ?: 0L,
+                    fail = agg?.fail ?: 0L,
+                    inTok = agg?.inTok ?: 0L,
+                    outTok = agg?.outTok ?: 0L,
+                )
+            )
             d = d.plusDays(1)
         }
-        return Usage.Summary(from, today, ok + fail, ok, fail, inTok, outTok, byProvider, byModel, byDay)
+        return Usage.Summary(
+            from, today, ok + fail, ok, fail, inTok, outTok,
+            byProvider, byModel, byDay, byDayDetail,
+        )
     }
 
     private const val MAX_CHUNK_BYTES = 4 * 1024 * 1024

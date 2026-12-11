@@ -99,6 +99,7 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
             ) {
                 item(key = "metrics") { MetricRow(s) }
                 item(key = "chart") { DayChart(s.byDay) }
+                item(key = "dayTable") { DayTable(s.byDayDetail) }
                 item(key = "byModelTitle") { SectionTitle("按模型", "前 ${minOf(12, s.byModel.size)} 个") }
                 items(s.byModel.take(12), key = { "m:" + it.model }) { m ->
                     BarRow(
