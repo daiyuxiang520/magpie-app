@@ -6,6 +6,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -68,6 +70,111 @@ object PanelApi {
 
     @Serializable
     data class Client(val id: String = "", val name: String = "", val icon: String = "")
+
+    // ── 网关密钥（GET /api/caller-keys，阶段 3）──
+
+    /** caller-keys 响应。 */
+    @Serializable
+    data class KeysResp(
+        val keys: List<KeyRow> = emptyList(),
+        /** 插件登录账号名，账号 id → 显示名（展示「账号数」时不用，留作阶段 4）。 */
+        val accountNames: Map<String, String> = emptyMap(),
+    )
+
+    /** keyRow = access.Key + 用量（阶段 3 只展示 Key 本体字段）。 */
+    @Serializable
+    data class KeyRow(
+        val id: String = "",
+        val name: String = "",
+        /** true = 已停用（off-key）。 */
+        val off: Boolean = false,
+        /** LAN 默认密钥。 */
+        val lan: Boolean = false,
+        /** 打码后的密钥（服务端只给 masked，明文 secret 只在 rotate 响应里）。 */
+        val masked: String? = null,
+        /** 允许的模型清单（空 = 不限）。 */
+        val models: List<String> = emptyList(),
+    )
+
+    /** POST /api/caller-keys/{action} 的响应（含 rotate 后的新明文 secret）。 */
+    @Serializable
+    data class KeysChangeResp(
+        val keys: List<KeyRow> = emptyList(),
+        /** rotate-key 产生的新明文 secret，其它操作为空。 */
+        val secret: String? = null,
+    )
+
+    /**
+     * 拉网关密钥列表。与 /api/state 同一套 k= 鉴权。
+     */
+    suspend fun fetchKeys(ctx: Context): Result<KeysResp> = withContext(Dispatchers.IO) {
+        runCatching { httpGet(ctx, "/api/caller-keys") }.mapBodyKeys()
+    }
+
+    /**
+     * 对密钥执行操作。action ∈ rename-key / on-key / off-key / rotate-key …
+     * 请求体是 access.Change 的子集（key 必填，name 按需）。
+     * rotate-key 成功时响应带新明文 secret。
+     */
+    suspend fun keyAction(ctx: Context, action: String, keyId: String, newName: String? = null): Result<KeysChangeResp> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val s = Settings.get(ctx).state.value
+                val body = buildString {
+                    append("{\"key\":").append(json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(keyId)))
+                    if (!newName.isNullOrBlank()) {
+                        append(",\"name\":").append(json.encodeToString(JsonPrimitive.serializer(), JsonPrimitive(newName)))
+                    }
+                    append("}")
+                }
+                val conn = (URL("http://127.0.0.1:${s.panelPort}/api/caller-keys/$action?k=${s.webKey}").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 6000
+                    requestMethod = "POST"
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+                try {
+                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    val code = conn.responseCode
+                    val respBody = (if (code in 200..299) conn.inputStream else conn.errorStream)
+                        ?.bufferedReader()?.use { it.readText() } ?: ""
+                    code to respBody
+                } finally {
+                    conn.disconnect()
+                }
+            }.mapBodyChange()
+        }
+
+    private fun Result<Pair<Int, String>>.mapBodyKeys(): Result<KeysResp> = runCatching {
+        val (code, body) = getOrThrow()
+        decodeKeys(code, body)
+    }.onFailure { logPanelFailure(it) }
+
+    private fun Result<Pair<Int, String>>.mapBodyChange(): Result<KeysChangeResp> = runCatching {
+        val (code, body) = getOrThrow()
+        when {
+            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+            code !in 200..299 -> throw IllegalStateException(
+                body.lineSequence().firstOrNull()?.take(120) ?: "面板返回 HTTP $code",
+            )
+            else -> json.decodeFromString<KeysChangeResp>(body)
+        }
+    }.onFailure { logPanelFailure(it) }
+
+    private fun decodeKeys(code: Int, body: String): KeysResp = when {
+        code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+        code !in 200..299 -> throw IllegalStateException(
+            body.lineSequence().firstOrNull()?.take(120) ?: "面板返回 HTTP $code",
+        )
+        else -> json.decodeFromString<KeysResp>(body)
+    }
+
+    private fun logPanelFailure(e: Throwable) {
+        if (e !is IllegalStateException) {
+            LogBus.emit("[app] 面板请求失败: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 

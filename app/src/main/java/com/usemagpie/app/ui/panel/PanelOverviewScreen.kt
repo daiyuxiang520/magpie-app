@@ -133,11 +133,18 @@ fun PanelOverviewScreen(nav: NavController) {
                     )
                 }
                 item(key = "openWeb") {
-                    OutlinedButton(
-                        onClick = { nav.navigate("panel") },
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                    ) { Text("打开完整面板（密钥 / 路由 / 设置）") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { nav.navigate("panelKeys") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("网关密钥") }
+                        OutlinedButton(
+                            onClick = { nav.navigate("panel") },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("完整面板") }
+                    }
                 }
                 item(key = "footerSpace") { Spacer(Modifier.height(12.dp)) }
             }

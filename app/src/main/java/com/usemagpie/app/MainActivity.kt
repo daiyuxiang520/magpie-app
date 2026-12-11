@@ -27,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.usemagpie.app.ui.home.HomeScreen
 import com.usemagpie.app.ui.log.LogScreen
+import com.usemagpie.app.ui.panel.PanelKeysScreen
 import com.usemagpie.app.ui.panel.PanelOverviewScreen
 import com.usemagpie.app.ui.panel.PanelScreen
 import com.usemagpie.app.ui.providers.ProvidersScreen
@@ -130,6 +131,7 @@ private fun AppRoot(navAsk: MutableState<NavAsk?>) {
                 composable(MainActivity.PAGE_HOME) { HomeScreen(nav) }
                 composable(MainActivity.PAGE_PANEL) { PanelScreen(nav) }
                 composable("panelNative") { PanelOverviewScreen(nav) }
+                composable("panelKeys") { PanelKeysScreen(nav) }
                 composable("providers") { ProvidersScreen(nav) }
                 composable("usage") { UsageScreen(nav) }
                 composable("failures") { FailuresScreen(nav) }
