@@ -56,6 +56,12 @@ fun PanelScreen(nav: NavController) {
 
     val progress = remember { mutableIntStateOf(0) }
     val loading = remember { mutableStateOf(true) }
+    /**
+     * 骨架屏只覆盖「首次打开」这一段。
+     * 面板是 SPA，点里面的按钮切换页面也会走 onPageStarted/onPageFinished，
+     * 若每次都画骨架屏再撤掉，就是用户说的「随便按按钮切换时一闪一闪」。
+     */
+    val firstLoad = remember { mutableStateOf(true) }
     val errorText = remember { mutableStateOf<String?>(null) }
     val webViewState = remember { mutableStateOf<WebView?>(null) }
     val canGoBack = remember { mutableStateOf(false) }
@@ -116,7 +122,12 @@ fun PanelScreen(nav: NavController) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "网页后退")
                         }
                     }
-                    IconButton(onClick = { errorText.value = null; loading.value = true; webViewState.value?.reload() }) {
+                    IconButton(onClick = {
+                        errorText.value = null
+                        loading.value = true
+                        firstLoad.value = true
+                        webViewState.value?.reload()
+                    }) {
                         Icon(Icons.Default.Refresh, "刷新")
                     }
                 },
@@ -187,13 +198,15 @@ fun PanelScreen(nav: NavController) {
 
                             override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
                                 progress.intValue = 1
-                                loading.value = true
+                                // 只有首屏才把骨架屏拉起来；SPA 内部切换只走顶部细进度条
+                                loading.value = firstLoad.value
                                 errorText.value = null
                             }
 
                             override fun onPageFinished(v: WebView?, url: String?) {
                                 progress.intValue = 100
                                 loading.value = false
+                                firstLoad.value = false
                                 canGoBack.value = v?.canGoBack() == true
                                 // 原生化：页面加载完成后注入保守 CSS，屏蔽网页感元素
                                 v?.let { injectNativeCss(it) }
@@ -338,10 +351,16 @@ fun PanelScreen(nav: NavController) {
         }
     }
 
-    // 面板 key 变化后自动重载，避免 WebView 停在旧 key 的登录页
+    // 面板 key 变化后自动重载，避免 WebView 停在旧 key 的登录页。
+    // 首轮不载：factory 里已经 loadUrl 过一次，这里再载会白闪一下。
     val currentKey = settings.state.collectAsState().value.webKey
+    var lastKey by remember { mutableStateOf(currentKey) }
     LaunchedEffect(currentKey) {
-        webViewState.value?.loadUrl(settings.panelUrl)
+        if (currentKey != lastKey) {
+            lastKey = currentKey
+            firstLoad.value = true
+            webViewState.value?.loadUrl(settings.panelUrl)
+        }
     }
     DisposableEffect(Unit) { onDispose { webViewState.value?.destroy() } }
 }
@@ -452,9 +471,13 @@ private fun injectNativeCss(view: WebView) {
         }
     """.trimIndent()
     val js = buildString {
-        append("try{var s=document.createElement('style');s.type='text/css';")
-        append("s.appendChild(document.createTextNode(").append(JSONObject.quote(css)).append("));")
-        append("(document.head||document.documentElement).appendChild(s);}catch(e){}")
+        // 幂等：SPA 每次切页都会走到 onPageFinished，重复注入会让 <style> 越堆越多，
+        // 每个都带 !important，累积后样式重算 + 重绘就是肉眼可见的闪。
+        // 这里用一个固定 id 的 style 元素，已存在就只更新内容。
+        append("try{var id='magpie-native-css';var s=document.getElementById(id);")
+        append("if(!s){s=document.createElement('style');s.id=id;s.type='text/css';")
+        append("(document.head||document.documentElement).appendChild(s);}")
+        append("s.textContent=").append(JSONObject.quote(css)).append(";}catch(e){}")
     }
     view.evaluateJavascript(js, null)
 }
