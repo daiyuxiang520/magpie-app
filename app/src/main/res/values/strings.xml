@@ -1,4 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">magpie</string>
+
+    <!-- 配置导出 / 导入 -->
+    <string name="backup_title">配置备份</string>
+    <string name="backup_hint">含明文密钥</string>
+    <string name="backup_desc">导出当前设置、渠道配置和网关密钥到一个 JSON 文件，重装或换机后导回来即可恢复。</string>
+    <string name="backup_plaintext_warn">⚠ 备份文件里的渠道 Key 和网关密钥是明文，请存到自己信得过的地方，不要发群里或公开链接。</string>
+    <string name="backup_export">导出配置</string>
+    <string name="backup_import">导入配置</string>
+    <string name="backup_import_busy">导入中…</string>
+    <string name="backup_import_confirm_title">导入配置</string>
+    <string name="backup_import_confirm_msg">将覆盖当前设置与渠道配置（含明文密钥），并把备份里的网关密钥追加进来。本机独有的渠道会保留。导入后需重启网关生效。</string>
+    <string name="backup_import_confirm_ok">导入</string>
+    <string name="backup_cancel">取消</string>
+    <string name="backup_export_ok">%1$s</string>
+    <string name="backup_export_fail">导出失败：%1$s</string>
+    <string name="backup_import_ok">%1$s；网关未运行，下次启动时生效</string>
+    <string name="backup_import_ok_restarted">%1$s；网关已按新配置重启</string>
+    <string name="backup_import_schema">备份文件版本不支持：%1$s</string>
+    <string name="backup_import_parse">备份文件解析失败：%1$s</string>
+    <string name="backup_import_io">读取文件失败：%1$s</string>
 </resources>

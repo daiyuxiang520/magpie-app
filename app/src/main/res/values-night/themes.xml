@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色模式启动窗口：不给 Launcher 主题就会用浅色 Material，冷启动先闪白屏 -->
+    <style name="Theme.Magpie" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/window_bg_night</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

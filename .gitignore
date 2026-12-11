@@ -31,3 +31,6 @@ app/src/main/jniLibs/**/*.so
 
 # 内部审计报告
 AUDIT.md
+
+# 本轮导出的 patch（生成物，不入库）
+patches/

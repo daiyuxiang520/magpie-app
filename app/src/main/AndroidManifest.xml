@@ -45,6 +45,20 @@
                 android:value="self-hosted local API gateway (magpie) must run continuously" />
         </service>
 
+        <!-- 快捷设置磁贴：下拉快捷面板一键启停网关。
+             Android 14 起每个 QS 磁贴必须 exported + BIND_QUICK_SETTINGS_TILE，
+             否则 QuickSettingsController 会直接拒绝绑定（磁贴不出现）。 -->
+        <service
+            android:name=".core.GatewayTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_magpie"
+            android:label="@string/tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".core.BootReceiver"
             android:exported="true">

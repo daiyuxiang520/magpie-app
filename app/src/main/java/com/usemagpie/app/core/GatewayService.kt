@@ -13,89 +13,170 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings as SysSettings
 import android.graphics.PixelFormat
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.usemagpie.app.MainActivity
-import com.usemagpie.app.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 前台服务：持有 magpie 网关进程，保证在后台长期存活。
- * 内部看门狗每 20 秒检查一次子进程，死了立即重启；
- * 服务被系统杀掉时靠 START_STICKY + 闹钟 + JobScheduler 三层兜底。
+ *
+ * 三层职责：
+ *  1) 进程守护：看门狗每 [WATCHDOG_MS]（30 秒）检查一次子进程，死了立即重启；
+ *  2) 状态通知：通知栏常驻显示「网关状态 + 今日请求/Token + 最近一次请求」，
+ *     折叠态两行，展开态（BigTextStyle）带面板/网关地址、运行时长、模型 TOP3；
+ *  3) 一键操作：面板 / 停止 / 重启 / 日志 四个 action，全部走 PendingIntent + FLAG_IMMUTABLE，
+ *     不做 broadcast 中转（Android 12 起禁止通知 trampoline）。
+ *     「面板」「日志」都是 Activity PendingIntent，带 `page` extra 让 MainActivity 直接落到对应页。
+ *
+ * 通知刷新策略（避免频繁 notify 唤醒系统）：
+ *  - 看门狗 30s 一轮，每轮在 IO 线程探测端口 + 增量读 usage.jsonl；
+ *  - 两次 notify 至少间隔 [NOTIFY_GAP_MS]（15 秒），所以实际节奏由 30s 轮询决定；
+ *  - 只有「文案签名」变化才 notify；同一签名不重复推；
+ *  - 两次 notify 至少间隔 [NOTIFY_GAP_MS]（15 秒），差额由延迟 Runnable 补齐，不会丢更新。
+ *
+ * 服务被杀时靠 START_STICKY + 闹钟 + JobScheduler 三层兜底。
  */
 class GatewayService : Service() {
 
+    /** 通知里显示的四种状态。 */
+    private enum class Phase { STARTING, RUNNING, STOPPED, ERROR }
+
+    /** 通知文案四要素，也用来做「内容是否变化」的签名。 */
+    private data class NotifContent(
+        val title: String,
+        val text: String,
+        val sub: String,
+        val big: String,
+    )
+
     private lateinit var gm: GatewayManager
+    private lateinit var stats: RequestStats
     private val handler = Handler(Looper.getMainLooper())
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val refreshing = AtomicBoolean(false)
+
     private var userStopped = false
     private var wake: PowerManager.WakeLock? = null
     private var overlay: View? = null
 
+    // ---- 通知状态（都在主线程写）----
+    @Volatile private var phase = Phase.STARTING
+    @Volatile private var phaseReason: String? = null
+    @Volatile private var statsSnap: RequestStats.Snapshot? = null
+    private var uptimeMs = 0L
+    private var startedAtMs = 0L
+    private var lastSig = ""
+    private var lastNotifyAt = 0L
+    private var pendingNote: Notification? = null
+    private var pendingSig = ""
+    private var flushScheduled = false
+    private var notifBlockedLogged = false
+    private var lastWakeRenewAt = 0L
+
+    private val flushRunnable = Runnable {
+        flushScheduled = false
+        doFlush()
+    }
+
     private val watchdog = object : Runnable {
         override fun run() {
-            if (!userStopped) {
-                if (!gm.isProcessAlive()) {
-                    LogBus.emit("[app] 看门狗：网关进程已退出，正在重启")
-                    val ok = gm.start()
-                    updateNotification(ok)
-                } else if (gm.webKeyChanged()) {
-                    // 面板 key 被重置过：进程还活着但认的是旧 key，重启使新 key 生效
-                    gm.ensureWebKeyApplied()
+            if (userStopped) return
+            if (!gm.isProcessAlive()) {
+                LogBus.emit("[app] 看门狗：网关进程已退出，正在重启")
+                val ok = gm.start()
+                if (ok) {
+                    startedAtMs = System.currentTimeMillis()
                 } else {
-                    gm.refreshUptime()
+                    phase = Phase.ERROR
+                    phaseReason = gm.status.value.lastError ?: "网关进程未能启动"
                 }
-                handler.postDelayed(this, WATCHDOG_MS)
+            } else if (gm.webKeyChanged()) {
+                // 面板 key 被重置过：进程还活着但认的是旧 key，重启使新 key 生效
+                gm.ensureWebKeyApplied()
+            } else {
+                gm.refreshUptime()
             }
+            // 屏幕亮着时用户大概率在用手机，进程不会被冻结 → 收起悬浮窗；
+            // 锁屏/息屏才挂，降低常驻 window 成本。
+            if (screenOn()) removeOverlay() else installOverlay()
+            requestRefresh()
+            handler.postDelayed(this, WATCHDOG_MS)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
         gm = GatewayManager.get(this)
+        stats = RequestStats(this)
         createChannel()
         handler.postDelayed(watchdog, WATCHDOG_MS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val notif = buildNotification(gm.status.value.running)
-        if (Build.VERSION.SDK_INT >= 34) {
-            try {
-                startForeground(NOTIF_ID, notif,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } catch (_: Exception) {
-                startForeground(NOTIF_ID, notif)
-            }
-        } else {
-            startForeground(NOTIF_ID, notif)
+        val action = intent?.action
+
+        // 进前台通知前先摆到「启动中」，避免上一轮残留的「异常」文案先闪一下
+        if (action != ACTION_STOP) {
+            phase = Phase.STARTING
+            phaseReason = null
         }
-        when (intent?.action) {
+        promoteForeground()
+
+        when (action) {
             ACTION_STOP -> {
                 userStopped = true
+                phase = Phase.STOPPED
+                handler.removeCallbacks(watchdog)
+                handler.removeCallbacks(flushRunnable)
+                flushScheduled = false
+                pendingNote = null
                 removeOverlay()
                 releaseWake()
                 gm.stop()
                 AlarmScheduler.cancel(this)
                 KeepAlive.cancelJob(this)
                 stopForegroundCompat()
+                cancelNotifications()
+                GatewayTileService.requestRefresh(this)
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_RESTART -> {
                 userStopped = false
+                startedAtMs = 0L
                 gm.restart()
-                updateNotification(gm.status.value.running)
+                startedAtMs = System.currentTimeMillis()
+                handler.removeCallbacks(watchdog)
+                handler.postDelayed(watchdog, WATCHDOG_MS)
+                requestRefresh()
                 return START_STICKY
             }
         }
+
         userStopped = false
-        holdWake()
-        installOverlay()
+        syncWake(active = true)
+        if (!screenOn()) installOverlay()
         val ok = gm.start()
-        updateNotification(ok)
+        if (ok) {
+            startedAtMs = System.currentTimeMillis()
+        } else {
+            phase = Phase.ERROR
+            phaseReason = gm.status.value.lastError ?: "网关启动失败"
+        }
+        requestRefresh()
         AlarmScheduler.schedule(this)
         KeepAlive.scheduleJob(this)
         return START_STICKY
@@ -112,9 +193,12 @@ class GatewayService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(watchdog)
+        handler.removeCallbacks(flushRunnable)
+        flushScheduled = false
+        pendingNote = null
+        ioScope.cancel()
         removeOverlay()
         releaseWake()
-        super.onDestroy()
         if (!userStopped) {
             // 被系统回收：不主动 stop 子进程前先记录，交给外部兜底重启
             LogBus.emit("[app] 前台服务被销毁，等待兜底重启")
@@ -122,9 +206,286 @@ class GatewayService : Service() {
         } else {
             gm.stop()
         }
+        cancelNotifications()
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    // ------------------------------------------------------------------
+    // 状态采样：探测端口 + 增量读 usage，全部在 IO 线程
+    // ------------------------------------------------------------------
+
+    private fun requestRefresh() {
+        if (userStopped) return
+        if (!refreshing.compareAndSet(false, true)) return // 上一轮还没回，跳过本轮
+        ioScope.launch {
+            try {
+                val st = gm.status.value
+                val panel = if (st.running) gm.probePanel(PROBE_MS) else false
+                val gw = if (st.running && !panel) gm.probeGateway(PROBE_MS) else false
+                val snap = runCatching { stats.read() }.getOrNull()
+                handler.post { applyState(st, panel || gw, snap) }
+            } catch (_: Exception) {
+                refreshing.set(false)
+            }
+        }
+    }
+
+    private fun applyState(st: GatewayStatus, portUp: Boolean, snap: RequestStats.Snapshot?) {
+        try {
+            val prevLines = statsSnap?.linesScanned ?: 0L
+            if (snap != null) statsSnap = snap
+            // usage.jsonl 出现新行 = 刚有请求进来 = 有活动 → 续 WakeLock
+            val grew = (snap?.linesScanned ?: prevLines) > prevLines
+            syncWake(active = grew)
+            val now = System.currentTimeMillis()
+            uptimeMs = when {
+                st.running && startedAtMs > 0L -> maxOf(st.uptimeMs, now - startedAtMs)
+                else -> st.uptimeMs
+            }
+            var reason: String? = null
+            val next: Phase = when {
+                userStopped -> Phase.STOPPED
+                !st.running -> {
+                    val err = st.lastError
+                    if (err != null) { reason = err; Phase.ERROR } else Phase.STARTING
+                }
+                portUp -> Phase.RUNNING
+                else -> {
+                    val sinceStart = if (startedAtMs > 0L) now - startedAtMs else Long.MAX_VALUE
+                    if (sinceStart < STARTING_GRACE_MS) {
+                        Phase.STARTING
+                    } else {
+                        reason = "面板端口未响应"
+                        Phase.ERROR
+                    }
+                }
+            }
+            phase = next
+            phaseReason = reason
+            val c = content(st)
+            maybeNotify(sigOf(c), buildNotification(c))
+        } finally {
+            refreshing.set(false)
+        }
+    }
+
+    private fun sigOf(c: NotifContent): String = "${phase.name}|${c.title}|${c.text}|${c.sub}|${c.big}"
+
+    // ------------------------------------------------------------------
+    // 通知文案
+    // ------------------------------------------------------------------
+
+    private fun phaseLabel(): String = when (phase) {
+        Phase.RUNNING -> "运行中"
+        Phase.STARTING -> "启动中"
+        Phase.ERROR -> "异常"
+        Phase.STOPPED -> "已停止"
+    }
+
+    private fun phaseColor(): Int = when (phase) {
+        Phase.RUNNING -> 0xFF2E9E5B.toInt()
+        Phase.STARTING -> 0xFFE8A33D.toInt()
+        Phase.ERROR -> 0xFFE5484D.toInt()
+        Phase.STOPPED -> 0xFF7A8794.toInt()
+    }
+
+    private fun content(st: GatewayStatus): NotifContent {
+        val s = Settings.get(this).state.value
+        val host = if (s.allowLan) "0.0.0.0" else "127.0.0.1"
+        val panelAddr = "$host:${s.panelPort}"
+        val gwAddr = "$host:${s.gatewayPort}"
+        val snap = statsSnap
+        val last = snap?.last
+
+        val req = snap?.req ?: 0L
+        val fail = snap?.fail ?: 0L
+        val rate = if (req > 0 && fail > 0) String.format(Locale.US, "%.1f", fail * 100.0 / req) else null
+
+        // 折叠态只有「标题 + 一行文字」，这行必须留给用户最关心的东西：
+        // 状态在标题里，正文放「今日次数 + 失败数」；有失败时 token 让位（展开态还有）。
+        val body = when (phase) {
+            Phase.RUNNING -> if (fail > 0) {
+                "今日 $req 次 · 失败 $fail"
+            } else {
+                "今日 $req 次 · in ${RequestStats.fmtTok(snap?.inTok ?: 0)} / out ${RequestStats.fmtTok(snap?.outTok ?: 0)}"
+            }
+            Phase.STARTING -> "正在启动 · $panelAddr"
+            Phase.ERROR -> "已中断：${shorten(phaseReason ?: st.lastError ?: "未知原因", 42)}"
+            Phase.STOPPED -> "已停止"
+        }
+
+        // 副标题放最近一次请求（模型名缩到 14 字符，耗时格式化）或地址+运行时长
+        val sub = when {
+            phase == Phase.RUNNING && last != null ->
+                "${shorten(last.model, 14)} · ${RequestStats.fmtMs(last.ms)} · ${last.status}"
+            phase == Phase.STARTING -> "进程拉起中，通常 3~8 秒"
+            else -> "$panelAddr · 已运行 ${RequestStats.fmtDur(uptimeMs)}"
+        }
+
+        val sb = StringBuilder(256)
+        sb.append("状态：").append(phaseLabel())
+        if (st.pid > 0) sb.append("（pid ").append(st.pid).append("）")
+        sb.append('\n')
+        sb.append("面板：").append(panelAddr).append("    网关：").append(gwAddr).append('\n')
+        sb.append("已运行：").append(RequestStats.fmtDur(uptimeMs)).append('\n')
+        sb.append("今日：").append(req).append(" 次请求 / ")
+            .append(RequestStats.fmtTok(snap?.inTok ?: 0)).append(" in / ")
+            .append(RequestStats.fmtTok(snap?.outTok ?: 0)).append(" out / ")
+            .append(fail).append(" 错误")
+        if (rate != null) sb.append("（").append(rate).append("%）")
+        sb.append('\n')
+        sb.append("最近：").append(
+            last?.let {
+                "${shorten(it.model, 20)} · ${it.provider.ifBlank { "-" }} · ${RequestStats.fmtMs(it.ms)} · ${it.status}"
+            } ?: "暂无请求",
+        )
+        val top = snap?.topModels.orEmpty()
+        if (top.isNotEmpty()) {
+            sb.append('\n').append("模型 TOP：")
+                .append(top.joinToString(" · ") { "${shorten(it.model, 16)} ${it.req}" })
+        }
+        // 有失败时单独一行给出最近一次错误，方便直接判断是哪家上游/哪个模型在掉
+        val err = snap?.lastError
+        if (fail > 0 && err != null) {
+            sb.append('\n').append("最近错误：")
+                .append(shorten(err.model, 20)).append(' ').append(err.status)
+                .append(' ').append(RequestStats.fmtMs(err.ms))
+        }
+        if (phase == Phase.ERROR) {
+            sb.append('\n').append("原因：").append(shorten(phaseReason ?: st.lastError ?: "未知", 60))
+        }
+        // 标题里的「·」在部分 ROM 会被渲染成怪符号，这里改用空格分隔
+        return NotifContent("magpie ${phaseLabel()}", body, sub, sb.toString())
+    }
+
+    private fun shorten(raw: String, max: Int): String {
+        val t = raw.trim()
+        return if (t.length <= max) t else t.take(max - 1) + "…"
+    }
+
+    // ------------------------------------------------------------------
+    // 通知构建与节流
+    // ------------------------------------------------------------------
+
+    private fun buildNotification(c: NotifContent): Notification =
+        NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(c.title)
+            .setContentText(c.text)
+            .setSubText(c.sub)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(c.big).setSummaryText(c.sub))
+            .setSmallIcon(android.R.drawable.stat_sys_upload)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setSilent(true)
+            .setColor(phaseColor())
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setLocalOnly(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setContentIntent(activityPi(PI_OPEN, MainActivity.PAGE_PANEL))
+            .addAction(0, "面板", activityPi(PI_PANEL, MainActivity.PAGE_PANEL))
+            .addAction(0, "停止", servicePi(PI_STOP, ACTION_STOP))
+            .addAction(0, "重启", servicePi(PI_RESTART, ACTION_RESTART))
+            .addAction(0, "日志", activityPi(PI_LOG, MainActivity.PAGE_LOG))
+            .build()
+
+    /** 内容没变不推；两次推送至少间隔 [NOTIFY_GAP_MS]。 */
+    private fun maybeNotify(sig: String, note: Notification) {
+        if (userStopped) return
+        if (sig == lastSig && !flushScheduled) return
+        pendingSig = sig
+        pendingNote = note
+        val gap = if (lastNotifyAt == 0L) 0L else NOTIFY_GAP_MS - (SystemClock.elapsedRealtime() - lastNotifyAt)
+        if (gap <= 0L) {
+            handler.removeCallbacks(flushRunnable)
+            flushScheduled = false
+            doFlush()
+        } else if (!flushScheduled) {
+            flushScheduled = true
+            handler.postDelayed(flushRunnable, gap)
+        }
+    }
+
+    private fun doFlush() {
+        val note = pendingNote ?: return
+        val sig = pendingSig
+        pendingNote = null
+        if (userStopped || sig == lastSig) return
+        lastSig = sig
+        lastNotifyAt = SystemClock.elapsedRealtime()
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled() && !notifBlockedLogged) {
+            notifBlockedLogged = true
+            LogBus.emit("[app] 通知权限未开启，通知栏信息不可见（去系统设置里允许通知）")
+        }
+        try {
+            getSystemService(NotificationManager::class.java).notify(NOTIF_ID, note)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 首次推前台通知（无数据时的「启动中」态），之后的更新走 maybeNotify。 */
+    private fun promoteForeground() {
+        val note = buildNotification(content(gm.status.value))
+        if (Build.VERSION.SDK_INT >= 34) {
+            try {
+                startForeground(
+                    NOTIF_ID, note,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                )
+            } catch (_: Exception) {
+                startForeground(NOTIF_ID, note)
+            }
+        } else {
+            startForeground(NOTIF_ID, note)
+        }
+    }
+
+    /**
+     * 指向 MainActivity 的 PendingIntent。
+     * [page] 非空时带 `page` extra（log / panel / home），MainActivity 在 onCreate/onNewIntent 里消费；
+     * 传 null 就是默认进首页。
+     * FLAG_ACTIVITY_SINGLE_TOP：Activity 已存在时不重建，走 onNewIntent，导航由 Compose 完成。
+     * FLAG_IMMUTABLE：Android 12+ 强制要求，且不经过 broadcast 中转（无 trampoline 问题）。
+     */
+    private fun activityPi(code: Int, page: String? = null): PendingIntent {
+        val i = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            if (page != null) putExtra(MainActivity.EXTRA_PAGE, page)
+        }
+        return PendingIntent.getActivity(
+            this, code, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun servicePi(code: Int, action: String): PendingIntent {
+        val i = Intent(this, GatewayService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this, code, i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // 渠道 / 悬浮窗 / WakeLock（原有逻辑保持不变）
+    // ------------------------------------------------------------------
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = NotificationChannel(CHANNEL_ID, "magpie 网关", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "保持 magpie 本地网关运行，并显示今日请求与最近一次调用"
+                setShowBadge(false)
+                enableVibration(false)
+                setSound(null, null)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        }
+    }
 
     /**
      * 常驻透明悬浮窗（1x1、alpha=0、不接收触摸）。
@@ -168,17 +529,53 @@ class GatewayService : Service() {
         } catch (_: Exception) { }
     }
 
-    /** PARTIAL_WAKE_LOCK：锁屏/后台时保持 CPU 唤醒，网关才能持续响应。 */
-    private fun holdWake() {
+    /** 屏幕是否亮着（亮着 = 用户可能在用，后台冻结风险低）。 */
+    private fun screenOn(): Boolean = try {
+        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
+    } catch (_: Exception) {
+        true
+    }
+
+    private fun batterySaverOn(): Boolean = try {
+        Settings.get(this).state.value.batterySaver
+    } catch (_: Exception) {
+        true
+    }
+
+    /**
+     * PARTIAL_WAKE_LOCK 策略（原实现是「服务活着就永久持锁」，CPU 永不 suspend，是后台耗电大头）：
+     *  - 省电档关闭（batterySaver=false）：行为和原来一致，无限期持锁，响应最优先；
+     *  - 省电档开启（默认）：只在有活动时持锁，空闲 [WAKE_IDLE_MS]（10 分钟）后由系统的
+     *    timeout 自动释放，让 CPU 真正睡下去；usage.jsonl 出现新行说明来了请求，
+     *    tick 里重新续 [WAKE_IDLE_MS]，把「刚被调用的这段时间」护住。
+     * 代价写进 NOTIFY-CHANGES.md：空闲放锁后来请求，最坏要等下一次兜底唤醒（闹钟 30min / Job 120min）
+     * 才能被响应，所以默认值取 10 分钟而不是更短。
+     */
+    private fun syncWake(active: Boolean) {
         try {
-            if (wake == null) {
+            val w = wake ?: run {
                 val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-                wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "magpie:gateway").apply {
+                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "magpie:gateway").apply {
                     setReferenceCounted(false)
-                }
+                }.also { wake = it }
             }
-            val w = wake
-            if (w != null && !w.isHeld) w.acquire()
+            if (!batterySaverOn()) {
+                if (!w.isHeld) w.acquire()
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (!w.isHeld) {
+                // 锁已因空闲超时释放：刚被唤醒时先补一段窗口，别立刻又睡回去
+                w.acquire(WAKE_IDLE_MS)
+                lastWakeRenewAt = now
+                return
+            }
+            if (active && now - lastWakeRenewAt > WAKE_RENEW_MS) {
+                // 续期：acquire(timeout) 不会延长已持有的锁，只能 release + acquire
+                w.release()
+                w.acquire(WAKE_IDLE_MS)
+                lastWakeRenewAt = now
+            }
         } catch (_: Exception) { }
     }
 
@@ -189,50 +586,6 @@ class GatewayService : Service() {
         } catch (_: Exception) { }
     }
 
-    private fun createChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(CHANNEL_ID, "magpie 网关", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "保持 magpie 本地网关运行"
-                setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
-        }
-    }
-
-    private fun buildNotification(running: Boolean): Notification {
-        val pi = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val stopPi = PendingIntent.getService(
-            this, 1, Intent(this, GatewayService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val restartPi = PendingIntent.getService(
-            this, 2, Intent(this, GatewayService::class.java).setAction(ACTION_RESTART),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("magpie 网关")
-            .setContentText(if (running) "运行中 · 点击打开面板" else "正在启动…")
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setOngoing(true)
-            .setShowWhen(false)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .setContentIntent(pi)
-            .addAction(0, "重启", restartPi)
-            .addAction(0, "停止", stopPi)
-            .build()
-    }
-
-    private fun updateNotification(running: Boolean) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildNotification(running))
-    }
-
     private fun stopForegroundCompat() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -241,12 +594,48 @@ class GatewayService : Service() {
         }
     }
 
+    /**
+     * 服务结束时把通知撤掉，避免留下「运行中」的僵尸通知。
+     * LOG_NOTIF_ID 是上一版「日志快照」通知的 id，现在不再发布，只在这里顺手清掉升级残留。
+     */
+    private fun cancelNotifications() {
+        try {
+            getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
+            getSystemService(NotificationManager::class.java).cancel(LOG_NOTIF_ID)
+        } catch (_: Exception) { }
+    }
+
     companion object {
         const val CHANNEL_ID = "magpie_gateway"
         const val NOTIF_ID = 1001
+        /** 旧版「日志快照」通知 id：不再发布，仅在 cancelNotifications 里清理残留。 */
+        const val LOG_NOTIF_ID = 1002
         const val ACTION_STOP = "com.usemagpie.app.STOP_GATEWAY"
         const val ACTION_RESTART = "com.usemagpie.app.RESTART_GATEWAY"
-        private const val WATCHDOG_MS = 10_000L
+
+        /** 看门狗周期：30s（原 10s）。状态与通知最迟 30s 后反映。 */
+        private const val WATCHDOG_MS = 30_000L
+
+        /** 两次通知推送的最小间隔：15s。 */
+        private const val NOTIFY_GAP_MS = 15_000L
+
+        /** 端口探测超时。 */
+        private const val PROBE_MS = 700
+
+        /** 刚拉起后给面板的宽限期，期内端口没起来算「启动中」而不是「异常」。 */
+        private const val STARTING_GRACE_MS = 30_000L
+
+        /** 省电档：空闲多久后释放 PARTIAL_WAKE_LOCK。 */
+        private const val WAKE_IDLE_MS = 10 * 60_000L
+
+        /** 省电档：有活动时续期的最小间隔（tick 30s，续期不必每轮都做）。 */
+        private const val WAKE_RENEW_MS = 2 * 60_000L
+
+        private const val PI_OPEN = 0
+        private const val PI_STOP = 1
+        private const val PI_RESTART = 2
+        private const val PI_PANEL = 3
+        private const val PI_LOG = 4
 
         fun start(context: Context) {
             val i = Intent(context, GatewayService::class.java)

@@ -1,33 +1,82 @@
 package com.usemagpie.app.ui.panel
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
+import com.usemagpie.app.core.GatewayKeys
+import com.usemagpie.app.core.GatewayManager
+import com.usemagpie.app.core.Settings
 
+/**
+ * magpie 面板。
+ *
+ * 所有导航都留在 App 内：
+ *  - 本机 origin（127.0.0.1 / localhost / 本机局域网 IP，任意端口）→ 交给 WebView 自己加载；
+ *  - 其他 http(s) 外链 → 弹「留在 App 内打开 / 取消」，确认后仍由同一个 WebView 加载，
+ *    任何情况下都不 startActivity、不跳系统浏览器；
+ *  - mailto / tel / intent / market 等非 http(s) scheme → 直接拦掉并 Toast；
+ *  - target=_blank / window.open 交给 [WebChromeClient.onCreateWindow] 截获，URL 回主 WebView。
+ * 另外关掉 file:// 与 content:// 访问，面板只能走 http(s)。
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PanelScreen(nav: NavController) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val settings = com.usemagpie.app.core.Settings.get(ctx)
-    var progress by remember { mutableIntStateOf(0) }
-    var webView by remember { mutableStateOf<WebView?>(null) }
-    var canGoBack by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val settings = Settings.get(ctx)
 
-    // 返回键：先让网页后退，退无可退才离开面板
+    val progress = remember { mutableIntStateOf(0) }
+    val loading = remember { mutableStateOf(true) }
+    val errorText = remember { mutableStateOf<String?>(null) }
+    val webViewState = remember { mutableStateOf<WebView?>(null) }
+    val canGoBack = remember { mutableStateOf(false) }
+    /** 需要在 App 内打开的外链（等用户确认），null = 无弹窗 */
+    val pendingExternal = remember { mutableStateOf<String?>(null) }
+    /** 标题副行：当前实际所在页面 host */
+    val pageLabel = remember { mutableStateOf("") }
+
+    val panelUrl = settings.panelUrl
+    // 「本机」判定：面板固定监听 127.0.0.1；LAN 模式同一台手机的网卡 IP 也算本机。
+    val localHosts = remember(panelUrl) {
+        buildSet {
+            add("127.0.0.1")
+            add("localhost")
+            add("::1")
+            runCatching { GatewayKeys.localIPv4() }.getOrNull()?.let { add(it) }
+        }
+    }
+    val navigator = remember(panelUrl) {
+        PanelNavigator(ctx, localHosts, webViewState, pendingExternal)
+    }
+
+    // 返回键：先让网页后退，退无可退才离开面板（外链也进网页历史）
     BackHandler(enabled = true) {
-        val wv = webView
+        val wv = webViewState.value
         if (wv != null && wv.canGoBack()) {
             wv.goBack()
         } else {
@@ -38,60 +87,297 @@ fun PanelScreen(nav: NavController) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("magpie 面板") },
+                title = {
+                    Column {
+                        Text("magpie 面板", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(
+                            pageLabel.value.ifBlank { panelUrl.substringAfter("//").substringBefore("/?k=") },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
                 navigationIcon = {
                     IconButton(onClick = {
-                        val wv = webView
+                        val wv = webViewState.value
                         if (wv != null && wv.canGoBack()) wv.goBack() else nav.popBackStack()
                     }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                     }
                 },
                 actions = {
-                    IconButton(onClick = { webView?.reload() }) { Icon(Icons.Default.Refresh, "刷新") }
+                    if (canGoBack.value) {
+                        IconButton(onClick = { webViewState.value?.goBack() }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "网页后退")
+                        }
+                    }
+                    IconButton(onClick = { errorText.value = null; loading.value = true; webViewState.value?.reload() }) {
+                        Icon(Icons.Default.Refresh, "刷新")
+                    }
                 },
             )
-            if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         },
     ) { pad ->
-        AndroidView(
-            modifier = Modifier.padding(pad).fillMaxSize(),
-            factory = { c ->
-                WebView(c).apply {
-                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    val ws = this.settings
-                    ws.javaScriptEnabled = true
-                    ws.domStorageEnabled = true
-                    ws.databaseEnabled = true
-                    ws.loadWithOverviewMode = true
-                    ws.useWideViewPort = true
-                    ws.builtInZoomControls = true
-                    ws.displayZoomControls = false
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) { progress = 1 }
-                        override fun onPageFinished(v: WebView?, url: String?) {
-                            progress = 100
-                            canGoBack = v?.canGoBack() == true
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { c ->
+                    WebView(c).apply {
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        val ws = this.settings
+                        ws.javaScriptEnabled = true
+                        ws.domStorageEnabled = true
+                        ws.databaseEnabled = true
+                        ws.loadWithOverviewMode = true
+                        ws.useWideViewPort = true
+                        ws.builtInZoomControls = true
+                        ws.displayZoomControls = false
+                        // 面板只需要 http(s)：关掉本地文件与 content:// 读取
+                        ws.allowFileAccess = false
+                        ws.allowContentAccess = false
+                        // 新窗口（target=_blank / window.open）由 App 自己接住，不交给系统
+                        ws.setSupportMultipleWindows(true)
+                        ws.javaScriptCanOpenWindowsAutomatically = false
+
+                        webViewClient = object : WebViewClient() {
+
+                            /** 页面发起的导航；true = 我们自己接管（绝不外跳）。 */
+                            override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                                val url = req?.url?.toString() ?: return false
+                                val view = v ?: return false
+                                return navigator.intercept(view, url)
+                            }
+
+                            @Deprecated("API < 24 才会走到，保留兜底")
+                            override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean {
+                                val u = url ?: return false
+                                val view = v ?: return false
+                                return navigator.intercept(view, u)
+                            }
+
+                            override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                                progress.intValue = 1
+                                loading.value = true
+                                errorText.value = null
+                                hostOf(url)?.let { pageLabel.value = it }
+                            }
+
+                            override fun onPageFinished(v: WebView?, url: String?) {
+                                progress.intValue = 100
+                                loading.value = false
+                                canGoBack.value = v?.canGoBack() == true
+                            }
+
+                            override fun onReceivedError(v: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
+                                if (req?.isForMainFrame == true) {
+                                    loading.value = false
+                                    errorText.value = err?.description?.toString()?.ifBlank { "无法连接网关面板" }
+                                        ?: "无法连接网关面板"
+                                }
+                            }
+
+                            override fun doUpdateVisitedHistory(v: WebView?, url: String?, isReload: Boolean) {
+                                canGoBack.value = v?.canGoBack() == true
+                            }
                         }
-                        override fun doUpdateVisitedHistory(v: WebView?, url: String?, isReload: Boolean) {
-                            canGoBack = v?.canGoBack() == true
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(v: WebView?, newProgress: Int) {
+                                progress.intValue = newProgress
+                            }
+
+                            /**
+                             * target=_blank / window.open：
+                             * 返回 false 等于「什么都不发生」，交给系统又会跳浏览器，
+                             * 所以造一个临时 WebView 接住这次导航，拿到 URL 后转给主 WebView。
+                             */
+                            override fun onCreateWindow(
+                                view: WebView?,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: Message?,
+                            ): Boolean {
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                                val host = view ?: return false
+                                val temp = WebView(host.context)
+                                temp.webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(v2: WebView?, r2: WebResourceRequest?): Boolean {
+                                        r2?.url?.toString()?.let { navigator.captureWindow(it) }
+                                        return true
+                                    }
+
+                                    @Deprecated("API < 24 兜底")
+                                    override fun shouldOverrideUrlLoading(v2: WebView?, url2: String?): Boolean {
+                                        url2?.let { navigator.captureWindow(it) }
+                                        return true
+                                    }
+                                }
+                                transport.webView = temp
+                                resultMsg.sendToTarget()
+                                // 等导航被接住再销毁，提前 destroy 会留下空白窗口
+                                temp.postDelayed({ runCatching { temp.destroy() } }, 2_000L)
+                                return true
+                            }
+
+                            override fun onCloseWindow(window: WebView?) {
+                                runCatching { window?.destroy() }
+                            }
+                        }
+
+                        // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
+                        GatewayManager.get(c).ensureWebKeyApplied()
+                        loadUrl(panelUrl)
+                        hostOf(panelUrl)?.let { pageLabel.value = it }
+                        webViewState.value = this
+                    }
+                },
+            )
+
+            // 进度条悬浮在内容之上，不占据布局高度（塞进 topBar 会让 WebView 跳一下）
+            if (loading.value && progress.intValue in 1..99) {
+                LinearProgressIndicator(
+                    progress = { progress.intValue / 100f },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).align(Alignment.TopCenter),
+                )
+            }
+
+            errorText.value?.let { msg ->
+                Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.align(Alignment.Center).padding(24.dp),
+                ) {
+                    Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Default.ErrorOutline, null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(28.dp),
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "面板没有响应",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "确认网关在运行（首页状态卡），或到设置里改面板端口。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { nav.popBackStack() }) { Text("回首页") }
+                            Button(onClick = {
+                                errorText.value = null
+                                loading.value = true
+                                webViewState.value?.reload()
+                            }) { Text("重试") }
                         }
                     }
-                    webChromeClient = object : WebChromeClient() {
-                        override fun onProgressChanged(v: WebView?, newProgress: Int) { progress = newProgress }
-                    }
-                    // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
-                    com.usemagpie.app.core.GatewayManager.get(c).ensureWebKeyApplied()
-                    loadUrl(settings.panelUrl)
-                    webView = this
                 }
-            },
-        )
+            }
+
+            pendingExternal.value?.let { url ->
+                AlertDialog(
+                    onDismissRequest = { pendingExternal.value = null },
+                    title = { Text("外部链接") },
+                    text = {
+                        Text(
+                            "${hostOf(url) ?: url}\n\n会留在 App 内打开（不跳浏览器）。",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val u = url
+                            pendingExternal.value = null
+                            webViewState.value?.loadUrl(u)
+                        }) { Text("留在 App 内打开") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingExternal.value = null }) { Text("取消") }
+                    },
+                )
+            }
+        }
     }
+
     // 面板 key 变化后自动重载，避免 WebView 停在旧 key 的登录页
     val currentKey = settings.state.collectAsState().value.webKey
     LaunchedEffect(currentKey) {
-        webView?.loadUrl(settings.panelUrl)
+        webViewState.value?.loadUrl(settings.panelUrl)
     }
-    DisposableEffect(Unit) { onDispose { webView?.destroy() } }
+    DisposableEffect(Unit) { onDispose { webViewState.value?.destroy() } }
+}
+
+/** 导航分类与接管：全部纯逻辑，不涉及 Compose，WebView 回调里直接调用。 */
+private class PanelNavigator(
+    private val ctx: Context,
+    private val localHosts: Set<String>,
+    private val webView: MutableState<WebView?>,
+    private val pending: MutableState<String?>,
+) {
+
+    enum class Kind { LOCAL, EXTERNAL, INTERNAL, BLOCKED }
+
+    fun classify(raw: String): Kind {
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return Kind.BLOCKED
+        val scheme = uri.scheme?.lowercase() ?: return Kind.INTERNAL // 相对路径：WebView 自己解析
+        return when {
+            scheme == "http" || scheme == "https" -> {
+                val host = uri.host?.lowercase()
+                if (host != null && localHosts.contains(host)) Kind.LOCAL else Kind.EXTERNAL
+            }
+            scheme == "javascript" || scheme == "about" || scheme == "data" || scheme == "blob" -> Kind.INTERNAL
+            else -> Kind.BLOCKED
+        }
+    }
+
+    /**
+     * 页面发起的导航。返回 true = 由我们处理（外链弹确认、非法 scheme 丢弃），
+     * 返回 false = 交给 WebView 自己在原地加载（本机页面 / 内联 scheme）。
+     */
+    fun intercept(view: WebView, url: String): Boolean = when (classify(url)) {
+        Kind.LOCAL, Kind.INTERNAL -> false
+        Kind.EXTERNAL -> {
+            pending.value = url
+            true
+        }
+        Kind.BLOCKED -> {
+            toast("App 内不支持该链接：${schemeOf(url) ?: "unknown"}")
+            true
+        }
+    }
+
+    /** 新窗口请求：必须由 App 自己加载，不能回落到系统浏览器。 */
+    fun captureWindow(url: String) {
+        when (classify(url)) {
+            Kind.LOCAL, Kind.INTERNAL -> webView.value?.loadUrl(url)
+            Kind.EXTERNAL -> pending.value = url
+            Kind.BLOCKED -> toast("App 内不支持该链接：${schemeOf(url) ?: "unknown"}")
+        }
+    }
+
+    private fun schemeOf(url: String): String? =
+        runCatching { Uri.parse(url).scheme?.lowercase() }.getOrNull()
+
+    private fun toast(msg: String) {
+        runCatching { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() }
+    }
+}
+
+private fun hostOf(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    return runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
 }
