@@ -1,11 +1,11 @@
 {
-  "versionCode": 34,
-  "versionName": "0.1.6064",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6064.34/magpie-app-0.1.6064.apk",
-  "sha256": "cef2a5adeffe9a54ff87f7972c18a1f671c7847bbc78acc95cf5c4382ecc6513",
-  "size": 89948650,
-  "changelog": "供应商列表修复：合并 plugin-auth 的 OAuth 供应商，显示「已登录 · 账号 N」；面板 key 重置后自动重启网关；版本号与内置网关同步（0.1.6064）。",
-  "publishedAt": "2026-12-11T00:36:00Z",
+  "versionCode": 37,
+  "versionName": "0.1.6184",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6184/magpie-app-0.1.6184.apk",
+  "sha256": "7dbe4ee9f62b5520e38dc8e3725e740fc66ba796d00c28e1c984e0f1290f7239",
+  "size": 90357900,
+  "changelog": "内置网关升级到 magpie 0.1.6184（上游最新）；合并社区 PR #1（主线程探测移出、Job 周期重置修复、通知栏今日用量、快捷磁贴、配置备份）；新增「省电优先」开关，默认关闭以保证随时响应。",
+  "publishedAt": "2026-12-11T07:00:00Z",
   "minSdk": 24,
   "force": false
 }
