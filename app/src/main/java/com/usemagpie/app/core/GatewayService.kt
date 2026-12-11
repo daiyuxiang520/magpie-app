@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 前台服务：持有 magpie 网关进程，保证在后台长期存活。
  *
  * 三层职责：
- *  1) 进程守护：看门狗每 [WATCHDOG_MS]（30 秒）检查一次子进程，死了立即重启；
+ *  1) 进程守护：看门狗每 [WATCHDOG_MS]（30 秒）检查一次子进程，死了按指数退避重启
+ *     （30s→60s→120s 封顶），连续稳定运行 [STABLE_MS]（2 分钟）后重置失败计数；
  *  2) 状态通知：通知栏常驻显示「网关状态 + 今日请求/Token + 最近一次请求」，
  *     折叠态两行，展开态（BigTextStyle）带面板/网关地址、运行时长、模型 TOP3；
  *  3) 一键操作：面板 / 停止 / 重启 / 日志 四个 action，全部走 PendingIntent + FLAG_IMMUTABLE，
@@ -64,6 +65,7 @@ class GatewayService : Service() {
 
     private lateinit var gm: GatewayManager
     private lateinit var stats: RequestStats
+    private lateinit var limitWatcher: LimitWatcher
     private val handler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshing = AtomicBoolean(false)
@@ -86,6 +88,19 @@ class GatewayService : Service() {
     private var notifBlockedLogged = false
     private var lastWakeRenewAt = 0L
 
+    // ---- 自愈退避状态（都在主线程读写）----
+    /** 连续启动失败次数；0 = 当前无连续失败。 */
+    private var consecutiveFailures = 0
+    /** 最近一次发现进程退出 / 启动失败的时刻（elapsedRealtime），用于计算退避窗口。 */
+    private var lastDeadAt = 0L
+
+    /**
+     * 退避时长：第 1 次失败 30s，第 2 次 60s，第 3 次及以后 120s 封顶。
+     * failures=0 表示尚未失败过（首次发现进程退出，按最短 30s 等）。
+     */
+    private fun backoffMs(failures: Int): Long =
+        minOf(WATCHDOG_MS shl failures.coerceAtMost(2), MAX_BACKOFF_MS)
+
     private val flushRunnable = Runnable {
         flushScheduled = false
         doFlush()
@@ -94,20 +109,59 @@ class GatewayService : Service() {
     private val watchdog = object : Runnable {
         override fun run() {
             if (userStopped) return
-            if (!gm.isProcessAlive()) {
-                LogBus.emit("[app] 看门狗：网关进程已退出，正在重启")
+            val now = SystemClock.elapsedRealtime()
+            val alive = gm.isProcessAlive()
+
+            if (alive) {
+                // 进程活着：稳定跑满 STABLE_MS 就把之前的连续失败计数清零。
+                if (lastDeadAt > 0L && now - lastDeadAt >= STABLE_MS) {
+                    if (consecutiveFailures > 0) {
+                        LogBus.emit("[app] 自愈重置：连续稳定运行 ${STABLE_MS / 1000}s，清除失败计数（原 $consecutiveFailures 次）")
+                    }
+                    consecutiveFailures = 0
+                    lastDeadAt = 0L
+                    phaseReason = null
+                }
+                if (gm.webKeyChanged()) {
+                    // 面板 key 被重置过：进程还活着但认的是旧 key，重启使新 key 生效
+                    gm.ensureWebKeyApplied()
+                } else {
+                    gm.refreshUptime()
+                }
+                handler.postDelayed(this, WATCHDOG_MS)
+                requestRefresh()
+                if (screenOn()) removeOverlay() else installOverlay()
+                return
+            }
+
+            // 进程死了：按退避窗口判断本轮是否真的重启。
+            if (lastDeadAt == 0L) lastDeadAt = now
+            val delay = backoffMs(consecutiveFailures)
+            val waited = now - lastDeadAt
+            if (waited < delay) {
+                // 还没等到退避窗口：本轮不动，只更新状态与日志。
+                val reason = gm.status.value.lastError ?: "网关进程已退出"
+                val left = (delay - waited) / 1000
+                LogBus.emit("[app] 看门狗：进程已退出（连续失败 $consecutiveFailures 次，$reason），退避中还需 ${left}s")
+                phase = Phase.ERROR
+                phaseReason = "$reason · ${left}s 后重试"
+            } else {
+                // 窗口到：尝试重启，成功与否都把失败次数 +1 并记录原因到 LogBus。
+                val reason = gm.status.value.lastError ?: "网关进程已退出"
                 val ok = gm.start()
+                consecutiveFailures++
+                lastDeadAt = now // 重启失败后从本轮重新起算退避窗口
                 if (ok) {
                     startedAtMs = System.currentTimeMillis()
+                    LogBus.emit("[app] 看门狗：网关已重启（第 $consecutiveFailures 次自愈，原因：$reason）")
+                    phase = Phase.STARTING
+                    phaseReason = null
                 } else {
+                    val err = gm.status.value.lastError ?: reason
+                    LogBus.emit("[app] 看门狗：重启失败（第 $consecutiveFailures 次，原因：$err）")
                     phase = Phase.ERROR
-                    phaseReason = gm.status.value.lastError ?: "网关进程未能启动"
+                    phaseReason = err
                 }
-            } else if (gm.webKeyChanged()) {
-                // 面板 key 被重置过：进程还活着但认的是旧 key，重启使新 key 生效
-                gm.ensureWebKeyApplied()
-            } else {
-                gm.refreshUptime()
             }
             // 屏幕亮着时用户大概率在用手机，进程不会被冻结 → 收起悬浮窗；
             // 锁屏/息屏才挂，降低常驻 window 成本。
@@ -121,6 +175,7 @@ class GatewayService : Service() {
         super.onCreate()
         gm = GatewayManager.get(this)
         stats = RequestStats(this)
+        limitWatcher = LimitWatcher.get(this)
         createChannel()
         handler.postDelayed(watchdog, WATCHDOG_MS)
     }
@@ -157,6 +212,10 @@ class GatewayService : Service() {
             ACTION_RESTART -> {
                 userStopped = false
                 startedAtMs = 0L
+                // 用户主动重启：视为一次人工干预，清空自愈退避状态
+                consecutiveFailures = 0
+                lastDeadAt = 0L
+                phaseReason = null
                 gm.restart()
                 startedAtMs = System.currentTimeMillis()
                 handler.removeCallbacks(watchdog)
@@ -225,6 +284,8 @@ class GatewayService : Service() {
                 val panel = if (st.running) gm.probePanel(PROBE_MS) else false
                 val gw = if (st.running && !panel) gm.probeGateway(PROBE_MS) else false
                 val snap = runCatching { stats.read() }.getOrNull()
+                // 限额提醒：复用同一份今日快照，IO 线程同步检查（默认阈值 0 时是空操作）
+                runCatching { limitWatcher.check(snap) }
                 handler.post { applyState(st, panel || gw, snap) }
             } catch (_: Exception) {
                 refreshing.set(false)
@@ -624,6 +685,12 @@ class GatewayService : Service() {
 
         /** 刚拉起后给面板的宽限期，期内端口没起来算「启动中」而不是「异常」。 */
         private const val STARTING_GRACE_MS = 30_000L
+
+        /** 连续稳定运行多久后重置自愈失败计数：2 分钟。 */
+        private const val STABLE_MS = 2 * 60_000L
+
+        /** 自愈退避上限：120s。第 1 次 30s，第 2 次 60s，第 3 次起 120s。 */
+        private const val MAX_BACKOFF_MS = 120_000L
 
         /** 省电档：空闲多久后释放 PARTIAL_WAKE_LOCK。 */
         private const val WAKE_IDLE_MS = 10 * 60_000L

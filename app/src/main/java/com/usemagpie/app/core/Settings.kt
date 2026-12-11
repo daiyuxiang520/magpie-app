@@ -34,6 +34,13 @@ class Settings private constructor(
          * 走 getBoolean(KEY_SAVER, true)，不需要迁移代码，也不会改变任何已有 key 的名字。
          */
         val batterySaver: Boolean = true,
+        /**
+         * 每日请求数上限：0＝不启用（默认）。超过阈值时由 LimitWatcher 发一条独立提醒。
+         * 与 batterySaver 同样「带默认值 + 只在 load() 里读 sp」，旧 prefs 缺 key 自然回落 0。
+         */
+        val dailyReqLimit: Int = 0,
+        /** 每日失败数上限：0＝不启用（默认）。 */
+        val dailyFailLimit: Int = 0,
     )
 
     private val _state = MutableStateFlow(load())
@@ -52,6 +59,8 @@ class Settings private constructor(
             gatewayKey = gatewayKey,
             feedUrl = migrateFeed(sp.getString(KEY_FEED, null)),
             batterySaver = sp.getBoolean(KEY_SAVER, true),
+            dailyReqLimit = sp.getInt(KEY_DAILY_REQ_LIMIT, 0).coerceAtLeast(0),
+            dailyFailLimit = sp.getInt(KEY_DAILY_FAIL_LIMIT, 0).coerceAtLeast(0),
         )
     }
 
@@ -75,6 +84,19 @@ class Settings private constructor(
         try { KeepAlive.applyPowerProfile(ctx) } catch (_: Exception) {}
     }
 
+    /** 每日请求数上限。0＝关闭；coerceAtLeast(0) 防止负数。 */
+    fun setDailyReqLimit(v: Int) {
+        val n = v.coerceAtLeast(0)
+        sp.edit().putInt(KEY_DAILY_REQ_LIMIT, n).apply()
+        _state.value = _state.value.copy(dailyReqLimit = n)
+    }
+    /** 每日失败数上限。0＝关闭。 */
+    fun setDailyFailLimit(v: Int) {
+        val n = v.coerceAtLeast(0)
+        sp.edit().putInt(KEY_DAILY_FAIL_LIMIT, n).apply()
+        _state.value = _state.value.copy(dailyFailLimit = n)
+    }
+
     fun regenerateWebKey(): String { val k = genKey(); sp.edit().putString(KEY_WEB, k).apply(); _state.value = _state.value.copy(webKey = k); return k }
 
     val panelHost: String get() = if (_state.value.allowLan) "0.0.0.0" else "127.0.0.1"
@@ -90,6 +112,8 @@ class Settings private constructor(
         private const val KEY_GATEWAY_KEY = "gateway_key"
         private const val KEY_FEED = "feed_url"
         private const val KEY_SAVER = "battery_saver"
+        private const val KEY_DAILY_REQ_LIMIT = "daily_req_limit"
+        private const val KEY_DAILY_FAIL_LIMIT = "daily_fail_limit"
 
         @Volatile private var INSTANCE: Settings? = null
 

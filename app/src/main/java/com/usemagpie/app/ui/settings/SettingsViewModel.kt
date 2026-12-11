@@ -109,6 +109,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPanelPort(p: Int) = settings.setPanelPort(p)
     fun setGatewayPort(p: Int) = settings.setGatewayPort(p)
+    fun setDailyReqLimit(v: Int) = settings.setDailyReqLimit(v)
+    fun setDailyFailLimit(v: Int) = settings.setDailyFailLimit(v)
     fun setAutoStart(b: Boolean) = settings.setAutoStart(b)
     fun setAllowLan(b: Boolean) = settings.setAllowLan(b)
     /** 重置面板 key 后必须重启网关，否则运行中的 magpie 仍认旧 key，面板会拒绝登录。 */

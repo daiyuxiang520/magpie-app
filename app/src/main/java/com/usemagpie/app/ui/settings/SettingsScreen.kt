@@ -52,6 +52,8 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
     var panelPort by remember(s.panelPort) { mutableStateOf(s.panelPort.toString()) }
     var gwPort by remember(s.gatewayPort) { mutableStateOf(s.gatewayPort.toString()) }
+    var dailyReqLimit by remember(s.dailyReqLimit) { mutableStateOf(s.dailyReqLimit.toString()) }
+    var dailyFailLimit by remember(s.dailyFailLimit) { mutableStateOf(s.dailyFailLimit.toString()) }
     val dynamicColor by UiPrefs.dynamic.collectAsState()
 
     Scaffold(
@@ -117,6 +119,35 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                         "允许局域网访问", "同网段设备可用 http://手机IP:${s.panelPort} 打开面板",
                         s.allowLan,
                     ) { vm.setAllowLan(it) }
+                    RowDivider()
+                    Text("限额提醒（0 = 不启用）", style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CompactField(
+                            value = dailyReqLimit,
+                            onChange = { dailyReqLimit = it.filter { c -> c.isDigit() } },
+                            label = "每日请求上限", modifier = Modifier.weight(1f),
+                        )
+                        CompactField(
+                            value = dailyFailLimit,
+                            onChange = { dailyFailLimit = it.filter { c -> c.isDigit() } },
+                            label = "每日失败上限", modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val rl = dailyReqLimit.toIntOrNull() ?: 0
+                            val fl = dailyFailLimit.toIntOrNull() ?: 0
+                            if (rl in 0..1_000_000 && fl in 0..1_000_000) {
+                                vm.setDailyReqLimit(rl); vm.setDailyFailLimit(fl)
+                                scope.launch { snackbar.showSnackbar("限额已保存") }
+                            } else {
+                                scope.launch { snackbar.showSnackbar("限额需在 0-1000000 之间") }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                    ) { Text("保存限额") }
                 }
             }
 
