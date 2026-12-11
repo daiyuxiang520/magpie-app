@@ -1,8 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App 启动图标前景：一只简洁的喜鹊（magpie）侧影。
+     深色底 (ic_bg #1B1F27) + 白色鸟身/头 + 品牌黄喙 + 浅灰翅膀 + 深色眼睛。
+     adaptive-icon 安全区：图形都控制在以 (54,54) 为心、半径约 34 的圆内，
+     避免被 launcher 的圆形/圆角方形遮罩裁掉。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 长尾：从身体右下延伸，略微分叉 -->
+    <path android:fillColor="#EDEFF3"
+        android:pathData="M64,64 L80,78 L83,75 L68,58 Z" />
+
+    <!-- 身体 -->
+    <path android:fillColor="#F7F9FC"
+        android:pathData="M35,56 a19,16 0 1,0 38,0 a19,16 0 1,0 -38,0" />
+
+    <!-- 头 -->
+    <path android:fillColor="#F7F9FC"
+        android:pathData="M32,41 a11,11 0 1,0 22,0 a11,11 0 1,0 -22,0" />
+
+    <!-- 喙：尖喙指向左，品牌黄 -->
     <path android:fillColor="#F5C542"
-        android:pathData="M54,26 L54,30 L38,44 L38,52 L50,48 L46,62 L58,62 L54,48 L66,52 L66,44 L54,30 Z"/>
-    <path android:fillColor="#F5C542"
-        android:pathData="M42,68 L66,68 L64,74 L44,74 Z"/>
+        android:pathData="M43,37 L21,41 L43,46 Z" />
+
+    <!-- 翅膀：浅灰椭圆 -->
+    <path android:fillColor="#C9D0DB"
+        android:pathData="M46,58 a11,6 0 1,0 22,0 a11,6 0 1,0 -22,0" />
+
+    <!-- 眼睛 -->
+    <path android:fillColor="#1B1F27"
+        android:pathData="M39,38.7 a2.7,2.7 0 1,0 5.4,0 a2.7,2.7 0 1,0 -5.4,0" />
 </vector>
