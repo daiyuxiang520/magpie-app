@@ -33,7 +33,7 @@ class Settings private constructor(
          * 新增字段一律「带默认值 + 只在 load() 里给默认」，旧版本写下的 prefs 缺这个 key 时
          * 走 getBoolean(KEY_SAVER, true)，不需要迁移代码，也不会改变任何已有 key 的名字。
          */
-        val batterySaver: Boolean = true,
+        val batterySaver: Boolean = false,
     )
 
     private val _state = MutableStateFlow(load())
@@ -51,7 +51,7 @@ class Settings private constructor(
             webKey = webKey,
             gatewayKey = gatewayKey,
             feedUrl = migrateFeed(sp.getString(KEY_FEED, null)),
-            batterySaver = sp.getBoolean(KEY_SAVER, true),
+            batterySaver = sp.getBoolean(KEY_SAVER, false),
         )
     }
 
