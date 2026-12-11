@@ -1,5 +1,10 @@
 package com.usemagpie.app.ui.home
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -16,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
@@ -93,6 +99,18 @@ private fun StatusCard(ui: HomeUi) {
         else -> MagpieStatus.warningContainer
     }
 
+    // 运行中：图标外圈做极轻的呼吸光晕（alpha 0.28→0.08，2.4s 循环）。
+    // 只在运行状态启用，停止/加载态保持静态，避免无意义耗电与视觉噪音。
+    val halo = if (running && !firstLoad) {
+        val t = rememberInfiniteTransition(label = "magpie-halo")
+        t.animateFloat(
+            initialValue = 0.28f, targetValue = 0.08f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200), repeatMode = RepeatMode.Reverse,
+            ), label = "halo-alpha",
+        ).value
+    } else 0f
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
@@ -101,7 +119,13 @@ private fun StatusCard(ui: HomeUi) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(accent.copy(alpha = 0.16f)),
+                    Modifier
+                        .size(40.dp)
+                        .drawBehind {
+                            if (halo > 0f) drawCircle(color = accent.copy(alpha = halo))
+                        }
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.16f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (firstLoad) {
