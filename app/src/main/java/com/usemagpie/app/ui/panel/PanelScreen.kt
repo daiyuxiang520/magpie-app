@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -54,7 +55,6 @@ fun PanelScreen(nav: NavController) {
     val ctx = LocalContext.current
     val settings = Settings.get(ctx)
 
-    val progress = remember { mutableIntStateOf(0) }
     val loading = remember { mutableStateOf(true) }
     /**
      * 骨架屏只覆盖「首次打开」这一段。
@@ -134,7 +134,11 @@ fun PanelScreen(nav: NavController) {
             )
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Box(
+            Modifier.padding(pad).fillMaxSize()
+                // 兜底底色：与 WebView 背景一致，任何一帧都不露系统白
+                .background(Color(0xFF12151B)),
+        ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { c ->
@@ -150,7 +154,6 @@ fun PanelScreen(nav: NavController) {
                         ws.databaseEnabled = true
                         ws.loadWithOverviewMode = true
                         ws.useWideViewPort = true
-                        ws.builtInZoomControls = true
                         ws.displayZoomControls = false
                         // 原生化：只吞掉「链接/图片链接」的长按菜单，其余一律放行。
                         // 关键教训：上一版无条件 `setOnLongClickListener { true }`，把 WebView
@@ -176,9 +179,19 @@ fun PanelScreen(nav: NavController) {
                         // 面板只需要 http(s)：关掉本地文件与 content:// 读取
                         ws.allowFileAccess = false
                         ws.allowContentAccess = false
-                        // 新窗口（target=_blank / window.open）由 App 自己接住，不交给系统
-                        ws.setSupportMultipleWindows(true)
+                        // 不开多窗口：target=_blank / window.open 直接在同一个 WebView 里解析，
+                        // 由 shouldOverrideUrlLoading 接住。开 true 时每个新窗口都要 new 一个
+                        // WebView 再 destroy，面板频繁 window.open 就持续创建/销毁 —— 卡顿主因。
+                        ws.setSupportMultipleWindows(false)
                         ws.javaScriptCanOpenWindowsAutomatically = false
+                        // 管理页不需要双指缩放，关掉省一层手势识别
+                        ws.builtInZoomControls = false
+                        ws.setSupportZoom(false)
+                        // 硬件层渲染，软件层在长列表 SPA 上滚动明显更慢
+                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+                        // WebView 默认白底：SPA 切页重绘的那一瞬会把白底露出来，
+                        // 深色主题下就是明显的一下白闪。设成页面底色（近黑）后不可见。
+                        setBackgroundColor(0xFF12151B.toInt())
 
                         webViewClient = object : WebViewClient() {
 
@@ -197,14 +210,12 @@ fun PanelScreen(nav: NavController) {
                             }
 
                             override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
-                                progress.intValue = 1
                                 // 只有首屏才把骨架屏拉起来；SPA 内部切换只走顶部细进度条
                                 loading.value = firstLoad.value
                                 errorText.value = null
                             }
 
                             override fun onPageFinished(v: WebView?, url: String?) {
-                                progress.intValue = 100
                                 loading.value = false
                                 firstLoad.value = false
                                 canGoBack.value = v?.canGoBack() == true
@@ -225,48 +236,7 @@ fun PanelScreen(nav: NavController) {
                             }
                         }
 
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(v: WebView?, newProgress: Int) {
-                                progress.intValue = newProgress
-                            }
-
-                            /**
-                             * target=_blank / window.open：
-                             * 返回 false 等于「什么都不发生」，交给系统又会跳浏览器，
-                             * 所以造一个临时 WebView 接住这次导航，拿到 URL 后转给主 WebView。
-                             */
-                            override fun onCreateWindow(
-                                view: WebView?,
-                                isDialog: Boolean,
-                                isUserGesture: Boolean,
-                                resultMsg: Message?,
-                            ): Boolean {
-                                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                                val host = view ?: return false
-                                val temp = WebView(host.context)
-                                temp.webViewClient = object : WebViewClient() {
-                                    override fun shouldOverrideUrlLoading(v2: WebView?, r2: WebResourceRequest?): Boolean {
-                                        r2?.url?.toString()?.let { navigator.captureWindow(it) }
-                                        return true
-                                    }
-
-                                    @Deprecated("API < 24 兜底")
-                                    override fun shouldOverrideUrlLoading(v2: WebView?, url2: String?): Boolean {
-                                        url2?.let { navigator.captureWindow(it) }
-                                        return true
-                                    }
-                                }
-                                transport.webView = temp
-                                resultMsg.sendToTarget()
-                                // 等导航被接住再销毁，提前 destroy 会留下空白窗口
-                                temp.postDelayed({ runCatching { temp.destroy() } }, 2_000L)
-                                return true
-                            }
-
-                            override fun onCloseWindow(window: WebView?) {
-                                runCatching { window?.destroy() }
-                            }
-                        }
+                        // 多窗口已关闭，target=_blank 现在走 shouldOverrideUrlLoading。
 
                         // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
                         GatewayManager.get(c).ensureWebKeyApplied()
