@@ -46,9 +46,10 @@ fun PanelOverviewScreen(nav: NavController) {
     var loading by remember { mutableStateOf(true) }
     /** 正在执行操作的 agent id（行上转圈，防连点）。 */
     var busyAgent by remember { mutableStateOf<String?>(null) }
-    /** 今日用量 + 最近请求（各自独立刷新，互不阻塞）。 */
+    /** 今日用量 + 最近请求 + 活跃请求方（各自独立刷新，互不阻塞）。 */
     var today by remember { mutableStateOf<RequestStats.Snapshot?>(null) }
     var recent by remember { mutableStateOf<List<PanelApi.RecentReq>?>(null) }
+    var active by remember { mutableStateOf<List<PanelApi.ActiveClient>?>(null) }
     val scope = rememberCoroutineScope()
 
     suspend fun load() {
@@ -61,9 +62,10 @@ fun PanelOverviewScreen(nav: NavController) {
     }
 
     suspend fun loadLocal() {
-        // 两个都是文件级读取，串行足够快（增量 + 48KB tail）
+        // 三个都是文件级读取，串行足够快（增量 + tail）
         today = runCatching { RequestStats(nav.context).read() }.getOrNull()
         recent = PanelApi.recentRequests(nav.context)
+        active = PanelApi.activeClients(nav.context)
     }
 
     LaunchedEffect(Unit) {
@@ -75,6 +77,7 @@ fun PanelOverviewScreen(nav: NavController) {
             PanelApi.fetchState(nav.context).onSuccess { state = it }
             runCatching { RequestStats(nav.context).read() }.getOrNull()?.let { today = it }
             recent = PanelApi.recentRequests(nav.context)
+            active = PanelApi.activeClients(nav.context)
         }
     }
 
@@ -166,18 +169,16 @@ fun PanelOverviewScreen(nav: NavController) {
                         )
                     }
                 }
-                if (s.clients.isNotEmpty()) {
-                    item(key = "clientsTitle") {
-                        Text(
-                            "请求方（${s.clients.size}）",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    item(key = "clients") {
-                        ClientsCard(s.clients)
-                    }
+                // 活跃请求方：只看最近真在用的客户端（随使用变化），
+                // 不用 state.clients 那 118 个历史名单——那是「认识过谁」，不是「谁在用」
+                item(key = "activeTitle") {
+                    Text(
+                        "活跃请求方",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
+                item(key = "active") { ActiveClientsCard(active) }
                 item(key = "recentTitle") {
                     Text(
                         "最近请求",
@@ -383,53 +384,69 @@ private fun MiniCell(label: String, value: String, mod: Modifier, danger: Boolea
     }
 }
 
-/** 请求方列表：折叠只显示前 6 个，展开看全部（历史会话可能上百）。 */
+/** 活跃请求方：谁真的在用这个网关（来自最近请求聚合，随使用变化）。 */
 @Composable
-private fun ClientsCard(clients: List<PanelApi.Client>) {
-    var expanded by remember { mutableStateOf(false) }
-    val shown = if (expanded) clients else clients.take(6)
+private fun ActiveClientsCard(list: List<PanelApi.ActiveClient>?) {
     Card(Modifier.fillMaxWidth(), shape = CardShape) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            shown.forEach { c ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        c.name.ifBlank { c.id },
-                        style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (c.id.isNotBlank() && c.id != c.name) {
-                        Spacer(Modifier.width(6.dp))
+            when {
+                list == null -> Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center,
+                ) { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }
+                list.isEmpty() -> Text(
+                    "最近还没有客户端请求过",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                else -> list.forEachIndexed { i, c ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Text(
-                            c.id,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            c.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "${c.count} 次",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            agoText(c.lastAtMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(52.dp),
                         )
                     }
+                    if (i != list.lastIndex) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            }
-            TextButton(onClick = { expanded = !expanded }, modifier = Modifier.align(Alignment.End)) {
-                Text(
-                    if (expanded) "收起" else "展开全部 ${clients.size} 个",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Icon(
-                    if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    null,
-                    Modifier.size(16.dp),
-                )
             }
         }
     }
+}
+
+/** 距今多久：刚刚 / N分前 / N小时前 / N天前。 */
+private fun agoText(atMs: Long): String {
+    if (atMs <= 0L) return "—"
+    val diff = System.currentTimeMillis() - atMs
+    if (diff < 60_000L) return "刚刚"
+    val min = diff / 60_000L
+    if (min < 60) return "${min}分前"
+    val h = min / 60
+    if (h < 24) return "${h}小时前"
+    return "${h / 24}天前"
 }
 
 @Composable

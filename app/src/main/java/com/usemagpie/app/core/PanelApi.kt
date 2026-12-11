@@ -149,11 +149,68 @@ object PanelApi {
     @Serializable
     data class RecentReq(
         val t: String = "",
+        /** 发起请求的客户端名（DSH Go / Claude Code / Codex…），usage.jsonl 的 agent 字段。 */
+        val agent: String = "",
         val model: String = "",
         val provider: String = "",
         val ms: Long = 0,
         val status: Int = 0,
     )
+
+    /** 最近活跃的请求方：谁在什么时候用了多少次。 */
+    data class ActiveClient(
+        val name: String,
+        val count: Int,
+        /** 最近一次请求的毫秒时间戳，0 = 未知。 */
+        val lastAtMs: Long,
+    )
+
+    /**
+     * 从最近请求里聚合「活跃请求方」——谁真的在用这个网关。
+     *
+     * 与 `/api/state` 的 `clients` 的区别：那是 magpie 认识的全部历史 client（118 个，
+     * 大多早就不用了）；这里只看最近 [window] 条请求，聚合出当前真在用的客户端。
+     * 用户在用哪个 Agent，这里就会出现哪个，并且次数/时间会随使用变化。
+     */
+    suspend fun activeClients(ctx: Context, window: Int = 300, limit: Int = 8): List<ActiveClient> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val f = GatewayManager.get(ctx).usageFile()
+                if (!f.exists()) return@runCatching emptyList()
+                // 回看 256KB 覆盖数百条；再小可能截断当天
+                val tail = 256L * 1024
+                val len = f.length()
+                val start = if (len > tail) len - tail else 0L
+                val text = RandomAccessFile(f, "r").use { raf ->
+                    raf.seek(start)
+                    val buf = ByteArray((len - start).toInt())
+                    raf.readFully(buf)
+                    String(buf, Charsets.UTF_8)
+                }
+                val clean = if (start > 0) text.substringAfter('\n', "") else text
+                val rows = ArrayList<RecentReq>(window)
+                clean.lineSequence().forEach { line ->
+                    if (rows.size >= window) return@forEach
+                    if (line.isBlank()) return@forEach
+                    runCatching { json.decodeFromString<RecentReq>(line) }.getOrNull()?.let { rows.add(it) }
+                }
+                // 按 agent 聚合（空名归到 provider，再不行归 unknown）
+                val agg = LinkedHashMap<String, LongArray>(16) // count, lastAtMs
+                rows.forEach { r ->
+                    val key = r.agent.trim()
+                        .ifBlank { r.provider.trim() }
+                        .ifBlank { "未知客户端" }
+                    val v = agg.getOrPut(key) { LongArray(2) }
+                    v[0]++
+                    val at = runCatching { java.time.Instant.parse(r.t).toEpochMilli() }.getOrDefault(0L)
+                    if (at > v[1]) v[1] = at
+                }
+                agg.entries
+                    .sortedWith(compareByDescending<Map.Entry<String, LongArray>> { it.value[1] }.thenByDescending { it.value[0] })
+                    .take(limit)
+                    .map { ActiveClient(it.key, it.value[0].toInt(), it.value[1]) }
+            }.getOrDefault(emptyList())
+        }
 
     /**
      * 读 usage.jsonl 尾部最近 [max] 条请求（新的在前）。
