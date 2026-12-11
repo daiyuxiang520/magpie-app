@@ -149,6 +149,7 @@ class GatewayService : Service() {
                 KeepAlive.cancelJob(this)
                 stopForegroundCompat()
                 cancelNotifications()
+                GatewayTileService.requestRefresh(this)
                 stopSelf()
                 return START_NOT_STICKY
             }

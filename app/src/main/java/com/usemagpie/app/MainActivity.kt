@@ -10,11 +10,17 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -94,33 +100,38 @@ private fun AppRoot(navAsk: MutableState<NavAsk?>) {
     MagpieTheme {
         val nav = rememberNavController()
         val ask = navAsk.value
+        // 冷启动带 page 时先不画内容（alpha=0 一两帧），等导航落地再显示，
+        // 否则用户会看到「先闪一下首页再跳到日志页」。
+        var navReady by remember { mutableStateOf(ask == null) }
         LaunchedEffect(ask) {
-            val target = ask?.page ?: return@LaunchedEffect
-            // NavHost 首次组合完成后导航图才建好，等一帧再导航，避免 IllegalStateException
-            withFrameNanos { }
-            if (nav.currentDestination?.route == target) return@LaunchedEffect
+            val target = ask?.page
+            if (target == null) {
+                navReady = true
+                return@LaunchedEffect
+            }
             try {
-                if (target == MainActivity.PAGE_HOME) {
-                    // 回首页：把栈里 home 之上的页面弹掉，不重新压一个 home
-                    nav.popBackStack(MainActivity.PAGE_HOME, inclusive = false)
+                // 目标页已在返回栈里（连点 / 已经在该页）→ 直接退回到它，绝不新建一层
+                val inStack = nav.currentBackStack.value.any { it.destination.route == target }
+                if (inStack) {
+                    nav.popBackStack(target, inclusive = false)
                 } else {
-                    nav.navigate(target) {
-                        // 只保留 home 在栈底，连点几次通知不会把返回栈堆爆
-                        popUpTo(MainActivity.PAGE_HOME) { inclusive = false }
-                        launchSingleTop = true
-                    }
+                    // 不在栈里才新建；不 popUpTo，保留「从哪来回哪去」的返回路径
+                    nav.navigate(target) { launchSingleTop = true }
                 }
             } catch (_: Exception) {
-                // 导航图还没就绪等极端情况：忽略本次请求，保持当前页，不崩
+                // 导航图尚未就绪等极端情况：保持当前页，不崩
             }
+            navReady = true
         }
-        NavHost(navController = nav, startDestination = MainActivity.PAGE_HOME) {
-            composable(MainActivity.PAGE_HOME) { HomeScreen(nav) }
-            composable(MainActivity.PAGE_PANEL) { PanelScreen(nav) }
-            composable("providers") { ProvidersScreen(nav) }
-            composable("usage") { UsageScreen(nav) }
-            composable(MainActivity.PAGE_LOG) { LogScreen(nav) }
-            composable("settings") { SettingsScreen(nav) }
+        Box(Modifier.fillMaxSize().alpha(if (navReady) 1f else 0f)) {
+            NavHost(navController = nav, startDestination = MainActivity.PAGE_HOME) {
+                composable(MainActivity.PAGE_HOME) { HomeScreen(nav) }
+                composable(MainActivity.PAGE_PANEL) { PanelScreen(nav) }
+                composable("providers") { ProvidersScreen(nav) }
+                composable("usage") { UsageScreen(nav) }
+                composable(MainActivity.PAGE_LOG) { LogScreen(nav) }
+                composable("settings") { SettingsScreen(nav) }
+            }
         }
     }
 }
