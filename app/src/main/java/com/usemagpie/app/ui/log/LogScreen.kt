@@ -13,10 +13,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -87,9 +89,27 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
     val lines by vm.lines.collectAsStateWithLifecycle()
     var paused by remember { mutableStateOf(false) }
     var pausedAt by remember { mutableStateOf(0) }
+    var query by remember { mutableStateOf("") }
+    var levelFilter by remember { mutableStateOf<Level?>(null) }
     val listState = rememberLazyListState()
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    // 搜索/级别过滤。没开过滤时直接返回 lines，零额外解析开销（绝大多数时间走这条）。
+    val shown by remember(lines, query, levelFilter) {
+        derivedStateOf {
+            if (query.isBlank() && levelFilter == null) {
+                lines
+            } else {
+                lines.filter { line ->
+                    val levelOk = levelFilter == null || parse(line).level == levelFilter
+                    val textOk = query.isBlank() || line.contains(query, ignoreCase = true)
+                    levelOk && textOk
+                }
+            }
+        }
+    }
+    val filtering = query.isNotBlank() || levelFilter != null
 
     // 只在「用户本来就在底部」时才跟着滚。原来无条件 scrollToItem：
     // 用户往上翻想看旧日志，每来一行就被拽回底部，根本读不了。
@@ -101,8 +121,8 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
         }
     }
 
-    LaunchedEffect(lines.size, paused, atBottom) {
-        if (!paused && atBottom && lines.isNotEmpty()) listState.scrollToItem(lines.size - 1)
+    LaunchedEffect(shown.size, paused, atBottom, filtering) {
+        if (!paused && atBottom && shown.isNotEmpty()) listState.scrollToItem(shown.size - 1)
     }
 
     Scaffold(
@@ -115,15 +135,58 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { copyAll(ctx, vm.snapshotText(), lines.size) }) {
-                        Icon(Icons.Default.ContentCopy, "复制全部")
-                    }
                     IconButton(onClick = { vm.clear() }) { Icon(Icons.Default.Delete, "清空") }
                 },
             )
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().background(TermBg)) {
+            // 搜索 + 级别过滤：只在需要时展开，平时不占高度
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+                placeholder = { Text("搜索日志…", style = MaterialTheme.typography.bodySmall) },
+                leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                trailingIcon = {
+                    if (query.isNotBlank()) {
+                        IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "清空搜索", Modifier.size(16.dp)) }
+                    }
+                },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = TermFg, unfocusedTextColor = TermFg,
+                    cursorColor = TermApp, focusedBorderColor = TermApp,
+                    unfocusedBorderColor = TermDim, focusedPlaceholderColor = TermDim,
+                    unfocusedPlaceholderColor = TermDim, focusedLeadingIconColor = TermDim,
+                    unfocusedLeadingIconColor = TermDim,
+                ),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val filters = listOf(null to "全部", Level.ERROR to "错误", Level.WARN to "警告", Level.APP to "App")
+                filters.forEach { (lv, label) ->
+                    FilterChip(
+                        selected = levelFilter == lv,
+                        onClick = { levelFilter = lv },
+                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = Color(0xFF151A22),
+                            selectedContainerColor = Color(0xFF2A3340),
+                            labelColor = TermDim,
+                            selectedLabelColor = TermFg,
+                        ),
+                    )
+                }
+                if (filtering) {
+                    Spacer(Modifier.weight(1f))
+                    Text("${shown.size} 行", style = MaterialTheme.typography.labelSmall, color = TermDim)
+                }
+            }
             // 跟随状态条：暂停时明确变琥珀色并给出「继续」，不再靠一个图标猜状态。
             Row(
                 Modifier.fillMaxWidth()
@@ -149,6 +212,11 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                TextButton(onClick = { copyAll(ctx, shown.joinToString("\n"), shown.size) }) {
+                    Icon(Icons.Default.ContentCopy, null, Modifier.size(15.dp), tint = TermFg)
+                    Spacer(Modifier.width(4.dp))
+                    Text("复制", style = MaterialTheme.typography.labelMedium, color = TermFg)
+                }
                 TextButton(onClick = {
                     if (!paused) pausedAt = lines.size
                     paused = !paused
@@ -171,20 +239,25 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
             }
 
             Box(Modifier.fillMaxSize()) {
-                if (lines.isEmpty()) {
+                if (shown.isEmpty()) {
                     Column(
                         Modifier.fillMaxSize().padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(Icons.Default.Terminal, null, tint = TermDim, modifier = Modifier.size(28.dp))
+                        Icon(
+                            if (filtering) Icons.Default.Search else Icons.Default.Terminal,
+                            null, tint = TermDim, modifier = Modifier.size(28.dp),
+                        )
                         Spacer(Modifier.height(10.dp))
-                        Text("暂无日志", color = TermFg, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            if (filtering) "没有匹配的日志" else "暂无日志",
+                            color = TermFg, style = MaterialTheme.typography.titleSmall,
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "启动网关后，这里会实时滚动显示输出",
-                            color = TermDim,
-                            style = MaterialTheme.typography.bodySmall,
+                            if (filtering) "试试换个关键词或级别" else "启动网关后，这里会实时滚动显示输出",
+                            color = TermDim, style = MaterialTheme.typography.bodySmall,
                         )
                     }
                 } else {
@@ -193,15 +266,15 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
-                        itemsIndexed(lines, key = { i, _ -> i }) { _, line ->
+                        itemsIndexed(shown, key = { i, _ -> i }) { _, line ->
                             val p = remember(line) { parse(line) }
                             LogRow(p)
                         }
                     }
                 }
 
-                // 翻上去看历史时给一个明确的回底入口，不用一路手动滑到底
-                if (lines.isNotEmpty() && !atBottom) {
+                // 翻上去看历史时给一个明确的回底入口（过滤时隐藏，避免索引对不上）
+                if (!filtering && lines.isNotEmpty() && !atBottom) {
                     FilledTonalButton(
                         onClick = { scope.launch { listState.animateScrollToItem(lines.size - 1) } },
                         modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
