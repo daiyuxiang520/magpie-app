@@ -499,6 +499,21 @@ private fun injectNativeCss(view: WebView) {
         /* (4) 浮层限宽：.pop(2861) 固定 width:320px，手机视口更窄时会超出屏幕 */
         .pop{max-width:calc(100vw - 16px)!important}
 
+        /* (6) 开关弹窗卡顿：面板的 openModal/closeModal 用 Web Animations 做 clip-path 形变
+           (morphFrom -> inset(...round ..)) + 大范围 box-shadow，Android WebView 上每帧都要
+           重新光栅化整块 dialog，就是点供应商开关要等一两秒的原因。
+           这里做两件事：
+           a) 把 dialog 的超大投影换成几乎为 0 代价的单像素描边 + 小投影；
+           b) 让弹层自成合成层，滚动/淡入时不再连带重绘底下整页。 */
+        .modal .dialog, .modal .dialog.roomy{
+            box-shadow:0 0 0 1px var(--line), 0 2px 8px rgba(0,0,0,.18)!important;
+            will-change:opacity;
+            backface-visibility:hidden;
+        }
+        .modal{background:rgba(0,0,0,.34)!important}
+        /* .pop 浮层同理：菜单弹出时不再靠大阴影撑层次 */
+        .pop{box-shadow:0 0 0 1px var(--line), 0 4px 14px rgba(0,0,0,.16)!important}
+
         /* (5) 原样保留：滚动条隐藏 + 隐藏 footer/页脚里指向 http(s) 的外链 */
         ::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
         html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}
@@ -516,6 +531,13 @@ private fun injectNativeCss(view: WebView) {
         append("if(!s){s=document.createElement('style');s.id=id;s.type='text/css';")
         append("(document.head||document.documentElement).appendChild(s);}")
         append("s.textContent=").append(JSONObject.quote(css)).append(";}catch(e){}")
+        // 关键：面板自己实现了 calm() 判断
+        //   document.documentElement.dataset.motion === "reduce" || matchMedia(reduced-motion).matches
+        // calm 为真时 openModal/closeModal 只做一次透明度淡入淡出（140~200ms），
+        // 不再跑 clip-path 形变——那正是重点开关弹窗卡顿的主因。
+        // 面板作者本意就是给低性能环境用，这里替用户打开它。
+        // 同时它的 CSS 里大量 @media (prefers-reduced-motion: reduce) 规则也会一并生效。
+        append("try{document.documentElement.dataset.motion='reduce';}catch(e){}")
     }
     view.evaluateJavascript(js, null)
 }
