@@ -29,11 +29,11 @@ class Settings private constructor(
         val gatewayKey: String = "",
         val feedUrl: String = UpdateChecker.DEFAULT_FEED,
         /**
-         * 省电档位：true＝省电优先（默认），false＝响应优先。
+         * 省电档位：true＝省电优先，false＝响应优先（默认，与上游一致）。
          * 新增字段一律「带默认值 + 只在 load() 里给默认」，旧版本写下的 prefs 缺这个 key 时
          * 走 getBoolean(KEY_SAVER, true)，不需要迁移代码，也不会改变任何已有 key 的名字。
          */
-        val batterySaver: Boolean = true,
+        val batterySaver: Boolean = false,
         /**
          * 每日请求数上限：0＝不启用（默认）。超过阈值时由 LimitWatcher 发一条独立提醒。
          * 与 batterySaver 同样「带默认值 + 只在 load() 里读 sp」，旧 prefs 缺 key 自然回落 0。
@@ -62,7 +62,7 @@ class Settings private constructor(
             webKey = webKey,
             gatewayKey = gatewayKey,
             feedUrl = migrateFeed(sp.getString(KEY_FEED, null)),
-            batterySaver = sp.getBoolean(KEY_SAVER, true),
+            batterySaver = sp.getBoolean(KEY_SAVER, false),
             dailyReqLimit = sp.getInt(KEY_DAILY_REQ_LIMIT, 0).coerceAtLeast(0),
             dailyFailLimit = sp.getInt(KEY_DAILY_FAIL_LIMIT, 0).coerceAtLeast(0),
             quotaAlertOn = sp.getBoolean(KEY_QUOTA_ALERT_ON, true),

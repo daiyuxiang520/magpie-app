@@ -3,6 +3,8 @@ package com.usemagpie.app.ui.settings
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.usemagpie.app.core.AlarmScheduler
+import com.usemagpie.app.core.KeepAlive
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.GatewayService
@@ -113,6 +115,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setDailyFailLimit(v: Int) = settings.setDailyFailLimit(v)
     fun setAutoStart(b: Boolean) = settings.setAutoStart(b)
     fun setAllowLan(b: Boolean) = settings.setAllowLan(b)
+
+    /** 切换省电/响应优先档，并重排闹钟与 Job。 */
+    fun setBatterySaver(b: Boolean) {
+        settings.setBatterySaver(b)
+        val app = getApplication<Application>()
+        AlarmScheduler.schedule(app)
+        KeepAlive.scheduleJob(app)
+    }
     /** 重置面板 key 后必须重启网关，否则运行中的 magpie 仍认旧 key，面板会拒绝登录。 */
     fun regenWeb(): String {
         val k = settings.regenerateWebKey()

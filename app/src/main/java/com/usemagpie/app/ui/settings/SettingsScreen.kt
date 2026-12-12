@@ -118,6 +118,14 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                         s.allowLan,
                     ) { vm.setAllowLan(it) }
                     RowDivider()
+                    ToggleRow(
+                        "省电优先",
+                        if (s.batterySaver)
+                            "空闲 10 分钟放锁、闹钟 30 分钟；最坏要等兜底唤醒才响应请求。关掉＝永久持锁、5 分钟闹钟，响应最快但更耗电"
+                        else "已关闭：永久持锁 + 5 分钟精确闹钟，响应最快",
+                        s.batterySaver,
+                    ) { vm.setBatterySaver(it) }
+                    RowDivider()
                     Text("限额提醒（0 = 不启用）", style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -146,6 +154,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(44.dp),
                     ) { Text("保存限额") }
+
                 }
             }
 
