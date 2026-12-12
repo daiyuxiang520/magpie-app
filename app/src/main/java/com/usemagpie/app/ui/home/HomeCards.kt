@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Insights
@@ -387,6 +388,7 @@ internal fun HomeNavCard(nav: NavController, ui: HomeUi) {
                 if (ui.providerCount > 0) "已接入 ${'$'}{ui.providerCount} 个上游" else "管理上游 API Key",
                 Icons.AutoMirrored.Filled.List,
             ) { nav.navigate("providers") }
+            NavRow("插件", "安装前看清来源与风险", Icons.Default.Build) { nav.navigate("plugins") }
             NavRow("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart) { nav.navigate("usage") }
             NavRow("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article) { nav.navigate("log") }
         }

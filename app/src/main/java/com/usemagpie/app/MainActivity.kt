@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
             PAGE_FORECAST, "预测", "forecast" -> ROUTE_FORECAST
             PAGE_COMPARE, "对比", "compare" -> ROUTE_COMPARE
             PAGE_DIAGNOSTICS, "诊断", "崩溃", "crash" -> ROUTE_DIAGNOSTICS
+            PAGE_PLUGINS, "插件", "plugin", "plugins" -> PAGE_PLUGINS
             else -> return
         }
         intent.removeExtra(EXTRA_PAGE)
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
         const val PAGE_FORECAST = "forecast"
         const val PAGE_COMPARE = "compare"
         const val PAGE_DIAGNOSTICS = "diagnostics"
+        const val PAGE_PLUGINS = "plugins"
 
         /** 导航路由名（NavHost 里注册的）。 */
         const val ROUTE_ACCOUNTS = "panelAccounts"
@@ -166,6 +168,7 @@ private fun AppRoot(navAsk: MutableState<NavAsk?>) {
                 composable("usage") { UsageScreen(nav) }
                 composable("failures") { FailuresScreen(nav) }
                 composable(MainActivity.PAGE_LOG) { LogScreen(nav) }
+                composable(MainActivity.PAGE_PLUGINS) { com.usemagpie.app.ui.plugin.PluginStoreScreen(nav) }
                 composable("settings") { SettingsScreen(nav) }
             }
         }
