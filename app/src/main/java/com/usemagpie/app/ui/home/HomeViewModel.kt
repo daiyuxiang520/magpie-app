@@ -105,12 +105,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = viewModelScope.launch {
-            refresh() // 回到前台先立刻刷一次，别等 2.5s
+            refresh() // 回到前台先立刻刷一次
+            var idle = 0
+            var prevSig = ""
             while (isActive) {
-                delay(POLL_MS)
-                refresh()
+                // 自适应节奏：状态一直在变（启动/重启/请求涌入）就快速轮询，
+                // 稳定下来就逐步拉长到 10 秒。原来固定 2.5s，稳定时每轮仍要做
+                // 2 次 socket 探测 + 4 次文件读，属于纯耗电。
+                delay(pollDelay(idle))
+                val sig = refreshNow()
+                if (sig == prevSig) idle++ else { idle = 0; prevSig = sig }
             }
         }
+    }
+
+    /** 按「连续多少轮没变化」挑轮询间隔。 */
+    private fun pollDelay(idle: Int): Long = when {
+        idle < 2 -> POLL_FAST_MS
+        idle < 6 -> POLL_MID_MS
+        else -> POLL_IDLE_MS
     }
 
     /** 停止轮询（页面离开 RESUMED 时调用）。已经取消过的重复调用是空操作。 */
@@ -149,10 +162,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { refreshNow() }
     }
 
-    /** 等一次完整刷新（启动/停止后要拿到新状态）。 */
-    suspend fun refreshNow() {
+    /**
+     * 等一次完整刷新（启动/停止后要拿到新状态）。
+     * 返回一个「状态签名」：调用方用它判断这一轮有没有变化（首页据此调整轮询间隔）。
+     */
+    suspend fun refreshNow(): String {
         val snap = refreshLock.withLock { loadSnapshot() }
         applySnapshot(snap)
+        return "${snap.panel}|${snap.gateway}|${snap.status.running}|${snap.today.req}|${snap.today.fail}|${snap.providers}"
     }
 
     private data class Snapshot(
@@ -169,8 +186,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val s = settings.state.value
         coroutineScope {
-            val panel = async { runCatching { gm.probePanel(700) }.getOrDefault(false) }
-            val gateway = async { runCatching { gm.probeGateway(700) }.getOrDefault(false) }
+            val panel = async { runCatching { gm.probePanel(PROBE_MS) }.getOrDefault(false) }
+            val gateway = async { runCatching { gm.probeGateway(PROBE_MS) }.getOrDefault(false) }
             val providers = async { runCatching { Providers.list(app).size }.getOrDefault(0) }
             val today = async { runCatching { TodayUsage.read(app) }.getOrDefault(TodayUsage.Today(0, 0)) }
             val key = async {
@@ -297,6 +314,16 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
 
     private companion object {
         /** 首页可见时的刷新间隔。只在 RESUMED 生效，后台不跑。 */
-        const val POLL_MS = 2500L
+        /** 有变化时的快速节奏（启动/停止/重启、请求涌入）。 */
+        const val POLL_FAST_MS = 1500L
+
+        /** 连续 2 轮没变化后的节奏。 */
+        const val POLL_MID_MS = 4000L
+
+        /** 连续 6 轮（约 20 秒）都没变化后的节奏。 */
+        const val POLL_IDLE_MS = 10_000L
+
+        /** 回环 socket 连接正常 <5ms；300ms 足够，别用 700ms 让每轮最多白等这么久。 */
+        const val PROBE_MS = 300
     }
 }

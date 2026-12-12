@@ -33,8 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
-import androidx.webkit.WebSettingsCompat
-import androidx.webkit.WebViewFeature
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.Settings
@@ -69,6 +67,11 @@ fun PanelScreen(nav: NavController) {
     val canGoBack = remember { mutableStateOf(false) }
     /** 需要在 App 内打开的外链（等用户确认），null = 无弹窗 */
     val pendingExternal = remember { mutableStateOf<String?>(null) }
+    /**
+     * 重建代次。key / 端口变更时自增，用作 AndroidView 的 key，强制 Compose 丢掉旧 WebView 重建。
+     * （普通重组不该重建 WebView，只有会话/地址失效才需要。）
+     */
+    var webGeneration by remember { mutableStateOf(0) }
 
     val panelUrl = settings.panelUrl
     // 「本机」判定：面板固定监听 127.0.0.1；LAN 模式同一台手机的网卡 IP 也算本机。
@@ -91,6 +94,105 @@ fun PanelScreen(nav: NavController) {
     // 本机编译用的 android.jar 是裁剪版（没有 android.graphics.ColorUtils），
     // 直接按位把 alpha 置 255：ARGB 高 8 位清掉再或上 0xFF000000。
     val surfaceArgb = remember(surface) { surface.toArgb() or 0xFF000000.toInt() }
+
+    /**
+     * 把「一份 WebView」装成本面板需要的样子。
+     * 新建与复用走同一段代码，避免两条路径行为漂移；差别只在最后要不要 loadUrl：
+     *  - loadPanel = true（新建）：确保网关用的是当前 key，然后加载面板；
+     *  - loadPanel = false（复用预热实例）：页面已渲染完，直接收掉加载态，绝不重载（重载就失去秒开意义）。
+     * 长按规则 / WebViewClient / 返回键 / 错误态 / 骨架屏等原有行为全部保留在这里。
+     */
+    val mount: (WebView, Boolean) -> Unit = { view, loadPanel ->
+        view.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        // 基础设置（JS/DOM/多窗口/硬件层/暗化/背景色等）与预热完全共用一份实现，避免两处配置漂移
+        PanelWebHolder.applyBaseSettings(view, surfaceArgb)
+
+        // 原生化：只吞掉「链接/图片链接」的长按菜单，其余一律放行。
+        // 关键教训：上一版无条件 `setOnLongClickListener { true }`，把 WebView
+        // 输入框长按弹「粘贴/全选」也吞了，导致面板里根本粘不进密钥。
+        // 现在只有点到 <a> 才拦，输入框/空白/未知类型全部交给 WebView 原生处理。
+        view.isLongClickable = true
+        view.setOnLongClickListener { v ->
+            val t = (v as? WebView)?.hitTestResult?.type
+                ?: WebView.HitTestResult.UNKNOWN_TYPE
+            t == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+        }
+        // 兜底：个别 ROM 上 hitTestResult 更新滞后，仍可能出现链接菜单，
+        // 这里再按类型清一次；输入框的菜单绝不清，保证粘贴可用。
+        view.setOnCreateContextMenuListener { menu, _, _ ->
+            val t = view.hitTestResult?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
+            if (t == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+            ) {
+                menu.clear()
+            }
+        }
+
+        view.webViewClient = object : WebViewClient() {
+
+            /** 页面发起的导航；true = 我们自己接管（绝不外跳）。 */
+            override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                val url = req?.url?.toString() ?: return false
+                val vv = v ?: return false
+                return navigator.intercept(vv, url)
+            }
+
+            @Deprecated("API < 24 才会走到，保留兜底")
+            override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean {
+                val u = url ?: return false
+                val vv = v ?: return false
+                return navigator.intercept(vv, u)
+            }
+
+            override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                // 只有首屏才把骨架屏拉起来；SPA 内部切换只走顶部细进度条
+                loading.value = firstLoad.value
+                errorText.value = null
+            }
+
+            override fun onPageFinished(v: WebView?, url: String?) {
+                canGoBack.value = v?.canGoBack() == true
+                if (firstLoad.value) firstLoad.value = false
+                // 原生化：页面加载完成后注入保守 CSS。只在真实面板页注入
+                // （幂等 style id，已存在则更新内容），跳过 about:blank，减少一次无谓的 JS 执行。
+                if (v != null && !url.isNullOrBlank() && url != "about:blank") {
+                    injectNativeCss(v)
+                }
+                // 骨架屏延迟一帧再撤：WebView 的完成帧是异步绘制的，若和
+                // onPageFinished 同帧撤掉骨架遮罩，会出现「骨架已撤、内容首帧未画」的空白一帧闪烁。
+                if (v != null) v.post { loading.value = false } else loading.value = false
+            }
+
+            override fun onReceivedError(v: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
+                if (req?.isForMainFrame == true) {
+                    loading.value = false
+                    errorText.value = err?.description?.toString()?.ifBlank { "无法连接网关面板" }
+                        ?: "无法连接网关面板"
+                }
+            }
+
+            override fun doUpdateVisitedHistory(v: WebView?, url: String?, isReload: Boolean) {
+                canGoBack.value = v?.canGoBack() == true
+            }
+        }
+
+        if (loadPanel) {
+            // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
+            GatewayManager.get(ctx).ensureWebKeyApplied()
+            view.loadUrl(panelUrl)
+        } else {
+            // 复用：页面已预热完成，onPageFinished 不会再触发，这里直接把加载态收掉，
+            // 否则骨架屏会一直盖在已渲染的面板上。
+            loading.value = false
+            firstLoad.value = false
+            errorText.value = null
+        }
+        webViewState.value = view
+    }
 
     // 返回键：先让网页后退，退无可退才离开面板（外链也进网页历史）
     BackHandler(enabled = true) {
@@ -149,129 +251,47 @@ fun PanelScreen(nav: NavController) {
                 // 兜底底色：与 WebView 背景（主题 surface）一致，任何一帧都不露系统白
                 .background(surface),
         ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { c ->
-                    WebView(c).apply {
-                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        val ws = this.settings
-                        // App 内嵌标识 UA：页面可据此收敛浏览器导向的入口
-                        if (!ws.userAgentString.contains("MagpieApp/")) {
-                            ws.userAgentString = "${ws.userAgentString} MagpieApp/1.0"
+            // 预热复用：webGeneration 变化（key/端口变更需重建）时用 key() 强制 AndroidView 重建。
+            key(webGeneration) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { c ->
+                        // ① 先尝试复用 PanelWebHolder 预热好的实例。整段包 runCatching：
+                        //    预热只是优化，任何一步出问题都当作「没有可复用实例」，回落到新建，绝不白屏/崩。
+                        val reused: WebView? = runCatching {
+                            val v = PanelWebHolder.obtain(c) ?: return@runCatching null
+                            // key 变更会让网关重启（ensureWebKeyApplied 返回 true）：旧 WebView 里是旧 key
+                            // 的会话，必须连同预热实例一起销毁重建，不能拿着过期会话去请求。
+                            if (GatewayManager.get(c).ensureWebKeyApplied()) {
+                                PanelWebHolder.destroyNow()
+                                null
+                            } else {
+                                v
+                            }
+                        }.getOrNull()
+
+                        // ② 复用：补上本 composition 专属的回调与长按规则，不重载（页面已渲染）。
+                        //    复用失败则销毁这份实例，退回 ③ 新建。
+                        if (reused != null) {
+                            try {
+                                mount(reused, false)
+                                reused
+                            } catch (t: Throwable) {
+                                runCatching { PanelWebHolder.destroyNow() }
+                                WebView(c).also { mount(it, true) }
+                            }
+                        } else {
+                            // ③ 新建：首次进入、预热未命中、复用失败都走这里（原有路径）。
+                            WebView(c).also { mount(it, true) }
                         }
-                        ws.javaScriptEnabled = true
-                        ws.domStorageEnabled = true
-                        ws.databaseEnabled = true
-                        ws.loadWithOverviewMode = true
-                        ws.useWideViewPort = true
-                        ws.displayZoomControls = false
-                        // 原生化：只吞掉「链接/图片链接」的长按菜单，其余一律放行。
-                        // 关键教训：上一版无条件 `setOnLongClickListener { true }`，把 WebView
-                        // 输入框长按弹「粘贴/全选」也吞了，导致面板里根本粘不进密钥。
-                        // 现在只有点到 <a> 才拦，输入框/空白/未知类型全部交给 WebView 原生处理。
-                        isLongClickable = true
-                        setOnLongClickListener { v ->
-                            val t = (v as? WebView)?.hitTestResult?.type
-                                ?: WebView.HitTestResult.UNKNOWN_TYPE
-                            t == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                                t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                        }
-                        // 兜底：个别 ROM 上 hitTestResult 更新滞后，仍可能出现链接菜单，
-                        // 这里再按类型清一次；输入框的菜单绝不清，保证粘贴可用。
-                        setOnCreateContextMenuListener { menu, _, _ ->
-                            val t = hitTestResult?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
-                            if (t == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                                t == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
-                            ) {
-                                menu.clear()
-                            }
-                        }
-                        // 面板只需要 http(s)：关掉本地文件与 content:// 读取
-                        ws.allowFileAccess = false
-                        ws.allowContentAccess = false
-                        // 不开多窗口：target=_blank / window.open 直接在同一个 WebView 里解析，
-                        // 由 shouldOverrideUrlLoading 接住。开 true 时每个新窗口都要 new 一个
-                        // WebView 再 destroy，面板频繁 window.open 就持续创建/销毁 —— 卡顿主因。
-                        ws.setSupportMultipleWindows(false)
-                        ws.javaScriptCanOpenWindowsAutomatically = false
-                        // 管理页不需要双指缩放，关掉省一层手势识别
-                        ws.builtInZoomControls = false
-                        ws.setSupportZoom(false)
-                        // 硬件层渲染，软件层在长列表 SPA 上滚动明显更慢
-                        setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                        // 深浅跟随：让 WebView 按 App 主题自动暗化。
-                        // 优先 algorithmic darkening（API 33+ 官方方式，经 webkit 兼容层）；
-                        // 旧内核回落到已废弃的 FORCE_DARK。全部 feature 守卫 + runCatching，
-                        // 老设备/不支持的情况就当没设，绝不崩。
-                        runCatching {
-                            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                                WebSettingsCompat.setAlgorithmicDarkeningAllowed(ws, true)
-                            } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                                WebSettingsCompat.setForceDark(ws, WebSettingsCompat.FORCE_DARK_ON)
-                            }
-                        }
-                        // WebView 默认白底：SPA 切页重绘那一瞬会把白底露出来；设成 App 主题 surface 后不可见。
-                        setBackgroundColor(surfaceArgb)
+                    },
+                )
+            }
 
-                        webViewClient = object : WebViewClient() {
-
-                            /** 页面发起的导航；true = 我们自己接管（绝不外跳）。 */
-                            override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                                val url = req?.url?.toString() ?: return false
-                                val view = v ?: return false
-                                return navigator.intercept(view, url)
-                            }
-
-                            @Deprecated("API < 24 才会走到，保留兜底")
-                            override fun shouldOverrideUrlLoading(v: WebView?, url: String?): Boolean {
-                                val u = url ?: return false
-                                val view = v ?: return false
-                                return navigator.intercept(view, u)
-                            }
-
-                            override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
-                                // 只有首屏才把骨架屏拉起来；SPA 内部切换只走顶部细进度条
-                                loading.value = firstLoad.value
-                                errorText.value = null
-                            }
-
-                            override fun onPageFinished(v: WebView?, url: String?) {
-                                canGoBack.value = v?.canGoBack() == true
-                                if (firstLoad.value) firstLoad.value = false
-                                // 原生化：页面加载完成后注入保守 CSS。只在真实面板页注入
-                                // （幂等 style id，已存在则更新内容），跳过 about:blank，
-                                // 减少一次无谓的 JS 执行。
-                                if (v != null && !url.isNullOrBlank() && url != "about:blank") {
-                                    injectNativeCss(v)
-                                }
-                                // 骨架屏延迟一帧再撤：WebView 的完成帧是异步绘制的，若和
-                                // onPageFinished 同帧撤掉骨架遮罩，会出现「骨架已撤、内容首帧
-                                // 未画」的空白一帧闪烁。post 到下一帧再撤可消除这一帧。
-                                if (v != null) v.post { loading.value = false } else loading.value = false
-                            }
-
-                            override fun onReceivedError(v: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
-                                if (req?.isForMainFrame == true) {
-                                    loading.value = false
-                                    errorText.value = err?.description?.toString()?.ifBlank { "无法连接网关面板" }
-                                        ?: "无法连接网关面板"
-                                }
-                            }
-
-                            override fun doUpdateVisitedHistory(v: WebView?, url: String?, isReload: Boolean) {
-                                canGoBack.value = v?.canGoBack() == true
-                            }
-                        }
-
-                        // 多窗口已关闭，target=_blank 现在走 shouldOverrideUrlLoading。
-
-                        // 进入面板前先确保网关用的是当前 key（key 被重置过会自动重启）
-                        GatewayManager.get(c).ensureWebKeyApplied()
-                        loadUrl(panelUrl)
-                        webViewState.value = this
-                    }
-                },
-            )
+            // 离开面板 / 重建时只 release（摘掉但保留已渲染内容给下次复用），绝不 destroy。
+            DisposableEffect(webGeneration) {
+                onDispose { PanelWebHolder.release() }
+            }
 
             // 加载期骨架屏：用灰色圆角块模拟原生页面结构，替代空白 + 细进度条
             if (loading.value && errorText.value == null) {
@@ -348,19 +368,26 @@ fun PanelScreen(nav: NavController) {
         }
     }
 
-    // 面板 key 变化后自动重载，避免 WebView 停在旧 key 的登录页。
-    // 首轮不载：factory 里已经 loadUrl 过一次，这里再载会白闪一下。
-    val currentKey = settings.state.collectAsState().value.webKey
-    var lastKey by remember { mutableStateOf(currentKey) }
-    LaunchedEffect(currentKey) {
-        if (currentKey != lastKey) {
-            lastKey = currentKey
+    // 面板 key 或端口变更后必须重建 WebView：旧实例里带着旧 key 的会话 / 旧端口地址，
+    // 继续用只会一直 401 或连到已失效的端口。这里 destroyNow() 连同预热池一起清掉，再让
+    // webGeneration 自增触发 AndroidView 用新地址重建，避免拿着过期会话去请求。
+    // 首轮不触发：lastKey/lastPort 以当前值为初值，只有真的变了才重建。
+    val snap = settings.state.collectAsState().value
+    var lastKey by remember { mutableStateOf(snap.webKey) }
+    var lastPort by remember { mutableStateOf(snap.panelPort) }
+    LaunchedEffect(snap.webKey, snap.panelPort) {
+        if (snap.webKey != lastKey || snap.panelPort != lastPort) {
+            lastKey = snap.webKey
+            lastPort = snap.panelPort
+            PanelWebHolder.destroyNow()
             firstLoad.value = true
-            webViewState.value?.loadUrl(settings.panelUrl)
+            loading.value = true
+            errorText.value = null
+            webGeneration++
         }
     }
-    DisposableEffect(Unit) { onDispose { webViewState.value?.destroy() } }
 }
+
 
 /** 导航分类与接管：全部纯逻辑，不涉及 Compose，WebView 回调里直接调用。 */
 private class PanelNavigator(

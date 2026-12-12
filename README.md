@@ -201,6 +201,22 @@ magpie.keyPassword=<key 密码>
 
 版本号在 `app/build.gradle.kts` 的 `defaultConfig` 中维护（`versionCode` / `versionName`），界面展示的是运行时读取的已安装包版本。
 
+### 网关二进制需自行放置
+
+本仓库**不包含** magpie 网关二进制，需要自己放进对应目录后构建才能跑起来：
+
+| 文件 | 路径 | 大小 | 说明 |
+|---|---|---|---|
+| `libmagpie.so` | `app/src/main/jniLibs/arm64-v8a/` | 约 100 MB | magpie 网关本体（arm64），必填 |
+| `libmagpiebun.so` | `app/src/main/jniLibs/arm64-v8a/` | 约 86 MB | Bun JS 插件运行时，可选 |
+
+不入库的原因很简单：两个文件加起来近 190 MB，塞进 git 会把仓库撑爆、每次 clone 都要拖着全部历史。
+
+- 从 `yetone/magpie-releases` 发布物取对应 arm64 版本的二进制，`libmagpie.so` 直接用；Bun 运行时按其发布说明取 `bun-linux-aarch64` 后改名。
+- Android 10+ 禁止执行应用数据目录里的文件（noexec），所以 Bun 必须作为 native library 随包分发，运行时由 `MAGPIE_BUN` 指到 `nativeLibraryDir`（见 `core/GatewayManager.kt`）。
+- **轻量包**：`./gradlew :app:assembleRelease -Pmagpie.dropBun=true` 会在打包时剔除 `libmagpiebun.so`（APK 约 80 MB → 45 MB）。这样构建的包没有 JS 插件运行时，插件类供应商的额度/模型列表不可用；App 会在首次启动时自动写入 `plugins.json`（`global.enabled=false`）关掉插件宿主，避免网关反复尝试下载 Bun 失败。
+- 缺少 `libmagpie.so` 时 `findGatewayVersion()` 会回落为 `0.0.0-dev`，构建仍能过但 App 起不了网关。
+
 ## 使用提示
 
 1. 首次启动会请求通知权限（Android 13+），用于显示网关前台服务通知。

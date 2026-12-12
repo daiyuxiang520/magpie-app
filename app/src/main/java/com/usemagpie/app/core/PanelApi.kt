@@ -390,16 +390,6 @@ object PanelApi {
     suspend fun fetchState(ctx: Context): Result<State> =
         runCatching { exec(ctx, "/api/state") }.mapBody()
 
-    /** 通用 GET：返回原始 body（额度接口用）。401/非 2xx 抛带可读信息的 IllegalStateException（空 body 兜底成 "面板返回 HTTP <code>"）。 */
-    suspend fun getJson(ctx: Context, path: String): Result<String> = runCatching {
-        // 额度接口 ?asked=1 会现场读厂商（服务端上限 12s），这里给 25s 读超时
-        val (code, body) = exec(ctx, path, readMs = 25_000)
-        when {
-            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
-            code !in 200..299 -> throw IllegalStateException(panelErrMsg(code, body))
-            else -> body
-        }
-    }
 
     /** 通用 GET：返回 (code, body)，非 2xx 不抛异常（业务层如额度接口据此精确判 404）。同样 25s 读超时。 */
     suspend fun getJsonWithCode(ctx: Context, path: String): Result<Pair<Int, String>> = runCatching {

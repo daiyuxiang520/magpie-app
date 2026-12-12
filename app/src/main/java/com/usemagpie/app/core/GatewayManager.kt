@@ -48,6 +48,36 @@ class GatewayManager private constructor(private val app: Context) {
     fun providersFile(): File = File(configDir(), "providers.json")
     fun usageFile(): File = File(configDir(), "usage.jsonl")
 
+    /**
+     * 轻量包没有 bun：在 [configDir]/plugins.json 落一份「关闭插件宿主」的默认配置，
+     * 避免 magpie 每次都尝试下载 bun 再 fork/exec 失败。
+     *
+     * 硬性约束：
+     *  - 仅当文件不存在时创建；用户已有 plugins.json（装过插件 / 面板里改过）绝不覆盖。
+     *  - 原子写：先写同目录 .tmp 再 rename，失败静默（try/catch），不影响网关启动。
+     */
+    private fun ensurePluginsDisabled() {
+        try {
+            val file = File(configDir(), "plugins.json")
+            if (file.exists()) return                     // 用户已有配置：一字不动
+            val dir = file.parentFile ?: return
+            if (!dir.exists() && !dir.mkdirs()) return    // 目录建不出来就放弃（静默）
+            val tmp = File(dir, "plugins.json.tmp")
+            tmp.writeText(
+                "{\"revision\": 0, \"global\": {\"enabled\": false, \"selected\": []}, \"projects\": {}}",
+                Charsets.UTF_8,
+            )
+            // rename 前再确认一次，尽量缩小 TOCTOU 窗口，避免覆盖刚被创建的用户文件
+            if (file.exists() || !tmp.renameTo(file)) {
+                tmp.delete()
+                return
+            }
+            LogBus.emit("[app] 轻量包无 bun：已关闭插件宿主，避免反复下载失败")
+        } catch (_: Exception) {
+            // 静默：写配置失败绝不能影响网关启动
+        }
+    }
+
     @Synchronized
     fun start(): Boolean {
         if (isProcessAlive()) return true
@@ -63,6 +93,13 @@ class GatewayManager private constructor(private val app: Context) {
             return false
         }
         if (useStaged) LogBus.emit("[app] 使用已下载的网关 ${GatewayUpdater.stagedVersion(app)}")
+
+        // 轻量包（-Pmagpie.dropBun=true）剔除了 libmagpiebun.so：magpie 找不到 MAGPIE_BUN 时
+        // 会自行下载 bun 到 .cache/magpie/bun/<ver>/magpie-bun 再 fork/exec，Android 上必然失败，
+        // 表现为插件类账号永远「加载中」并反复报 fork/exec。这里在 env 组装之前落一份
+        // 「关闭插件宿主」的默认 plugins.json —— 但只在文件不存在时创建，绝不复写用户已有配置。
+        val bunRuntime = File(nativeDir, "libmagpiebun.so")
+        if (!bunRuntime.exists()) ensurePluginsDisabled()
 
         val bindHost = if (s.allowLan) "0.0.0.0" else "127.0.0.1"
         val args = listOf(
@@ -157,6 +194,8 @@ class GatewayManager private constructor(private val app: Context) {
                     if (s.gatewayKey.isNotBlank()) env2["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
                     env2["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
                     val bun = File(nativeDir, "libmagpiebun.so")
+                    // 与 start() 顶部同口径兜底：轻量包无 bun 时关闭插件宿主（幂等，已有文件不覆盖）
+                    if (!bun.exists()) ensurePluginsDisabled()
                     if (bun.exists()) env2["MAGPIE_BUN"] = bun.absolutePath
                     env2["DISABLE_AUTOUPDATER"] = "1"
                     val p2 = pb2.start()

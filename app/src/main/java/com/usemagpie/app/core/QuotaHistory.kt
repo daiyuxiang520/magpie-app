@@ -120,10 +120,6 @@ object QuotaHistory {
         }
     }
 
-    /** 账号的历史是否够画一条线（至少 2 天才有趋势意义）。 */
-    fun hasTrend(ctx: Context, provider: String, user: String): Boolean =
-        series(ctx, provider, user).size >= 2
-
     // ── 内部 ──
 
     private fun usable(w: QuotaApi.QuotaSpan): Boolean =
