@@ -144,7 +144,11 @@ internal fun VersionSection(
     val checking by vm.checking.collectAsStateWithLifecycle()
     // 构建时没注入更新源（BuildConfig.FEED_URL 为空）时，检查更新永远失败：
     // 不显示按钮、不显示「检查失败：未配置更新源」，只留一行说明。
-    val hasFeed = com.usemagpie.app.core.UpdateChecker.DEFAULT_FEED.isNotBlank()
+    // 判断源与首页保持一致（都用 Settings.feedUrl，它默认等于 BuildConfig.FEED_URL，
+    // 用户若自定义过也是同一个值），避免首页显示按钮、设置页却隐藏这种漂移。
+    val feedUrl = com.usemagpie.app.core.Settings.get(LocalContext.current)
+        .state.collectAsStateWithLifecycle().value.feedUrl
+    val hasFeed = feedUrl.isNotBlank()
 
     SectionCard(icon = Icons.Default.SystemUpdate, title = "版本") {
         Row(verticalAlignment = Alignment.CenterVertically) {
