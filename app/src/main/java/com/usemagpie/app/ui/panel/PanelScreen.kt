@@ -507,10 +507,11 @@ private fun injectNativeCss(view: WebView) {
            b) 让弹层自成合成层，滚动/淡入时不再连带重绘底下整页。 */
         .modal .dialog, .modal .dialog.roomy{
             box-shadow:0 0 0 1px var(--line), 0 2px 8px rgba(0,0,0,.18)!important;
-            will-change:opacity;
-            backface-visibility:hidden;
+            /* 不要加 will-change:opacity —— 大弹窗会生成一张超过 WebView 纹理上限的图层，
+               反而退化成软件光栅化，表现为闪。这里只做绘制隔离。 */
+            contain:layout paint style;
         }
-        .modal{background:rgba(0,0,0,.34)!important}
+        .modal{background:rgba(0,0,0,.34)!important;contain:layout paint style}
         /* .pop 浮层同理：菜单弹出时不再靠大阴影撑层次 */
         .pop{box-shadow:0 0 0 1px var(--line), 0 4px 14px rgba(0,0,0,.16)!important}
 
@@ -524,20 +525,38 @@ private fun injectNativeCss(view: WebView) {
         }
     """.trimIndent()
     val js = buildString {
+        // 整体包进 IIFE：面板是个大 SPA，裸 var 会落到全局作用域（原来 var s 就可能撞上
+        // 页面自己的变量），这里不给它留任何全局名。
+        append("(function(){")
         // 幂等：SPA 每次切页都会走到 onPageFinished，重复注入会让 <style> 越堆越多，
         // 每个都带 !important，累积后样式重算 + 重绘就是肉眼可见的闪。
         // 这里用一个固定 id 的 style 元素，已存在就只更新内容。
-        append("try{var id='magpie-native-css';var s=document.getElementById(id);")
-        append("if(!s){s=document.createElement('style');s.id=id;s.type='text/css';")
-        append("(document.head||document.documentElement).appendChild(s);}")
-        append("s.textContent=").append(JSONObject.quote(css)).append(";}catch(e){}")
-        // 关键：面板自己实现了 calm() 判断
-        //   document.documentElement.dataset.motion === "reduce" || matchMedia(reduced-motion).matches
-        // calm 为真时 openModal/closeModal 只做一次透明度淡入淡出（140~200ms），
-        // 不再跑 clip-path 形变——那正是重点开关弹窗卡顿的主因。
-        // 面板作者本意就是给低性能环境用，这里替用户打开它。
-        // 同时它的 CSS 里大量 @media (prefers-reduced-motion: reduce) 规则也会一并生效。
+        append("try{var id='magpie-native-css';var el=document.getElementById(id);")
+        append("if(!el){el=document.createElement('style');el.id=id;el.type='text/css';")
+        append("(document.head||document.documentElement).appendChild(el);}")
+        // 只有内容真的变了才写：SPA 每次切页都会走 onPageFinished，无条件重写 textContent
+        // 会让浏览器重算全部样式并重绘一帧 —— 那就是肉眼看到的「闪」。
+        append("var css=").append(JSONObject.quote(css)).append(";")
+        append("if(el.textContent!==css){el.textContent=css;}")
+        append("}catch(e){}")
+        // 关键一步：面板的 calm() 是
+        //   dataset.motion === "reduce" || matchMedia("(prefers-reduced-motion: reduce)").matches
+        // 而 dataset.motion 会被面板自己的设置回写（app.js applyPrefs 里
+        //   if (s.reduceMotion !== ...) window.holdStill(...)），只设它会被改回去。
+        // 所以这里包装 matchMedia：只拦截 reduced-motion 这一个查询，其它查询原样转发。
+        // 面板无法覆盖它，calm() 就恒为真，弹窗只做 160ms 淡入、跳过 clip-path 形变。
+        append("try{if(!window.__magpieFastMotion){window.__magpieFastMotion=1;")
+        append("var _mm=window.matchMedia?window.matchMedia.bind(window):null;")
+        append("if(_mm){window.matchMedia=function(q){try{")
+        append("if(/prefers-reduced-motion\\s*:\\s*reduce/i.test(String(q))){")
+        append("return{matches:true,media:String(q),onchange:null,")
+        append("addListener:function(){},removeListener:function(){},")
+        append("addEventListener:function(){},removeEventListener:function(){},")
+        append("dispatchEvent:function(){return false}};}}catch(e){}")
+        append("return _mm(q);};}}}catch(e){}")
+        // 顺手也设一次（双保险，且在 matchMedia 补丁之后的页面也能用）
         append("try{document.documentElement.dataset.motion='reduce';}catch(e){}")
+        append("})();")
     }
     view.evaluateJavascript(js, null)
 }
