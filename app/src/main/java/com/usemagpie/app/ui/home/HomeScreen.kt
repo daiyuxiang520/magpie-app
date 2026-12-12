@@ -54,7 +54,8 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
             val msg = when {
                 r == null -> null
                 r.hasUpdate -> "发现新版本 ${r.feed?.versionName ?: ""}"
-                r.error == "未配置更新源" -> "未配置更新源，无法检查更新"
+                // 未配置更新源时按钮根本不会出现（见 hasFeed），这里不再弹提示
+                r.error == "未配置更新源" -> null
                 r.error != null -> "检查更新失败：${r.error}"
                 else -> "已是最新版本（v${r.installedName}）"
             }
@@ -74,11 +75,14 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
             TopAppBar(
                 title = { Text("magpie", fontWeight = FontWeight.Bold) },
                 actions = {
-                    IconButton(onClick = { vm.checkUpdate() }, enabled = !ui.checkingUpdate) {
-                        if (ui.checkingUpdate) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(Icons.Default.CloudSync, contentDescription = "检查更新")
+                    // 没配更新源就不显示这个按钮：点了只会得到「未配置更新源」的提示
+                    if (ui.hasFeed) {
+                        IconButton(onClick = { vm.checkUpdate() }, enabled = !ui.checkingUpdate) {
+                            if (ui.checkingUpdate) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Default.CloudSync, contentDescription = "检查更新")
+                            }
                         }
                     }
                     IconButton(onClick = { nav.navigate("settings") }) {

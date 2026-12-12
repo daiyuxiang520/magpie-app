@@ -164,6 +164,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     /** 立即检查一次，不重启网关、不动下载状态 */
     fun checkNow() {
         if (_checking.value) return
+        // 没配更新源就不发请求：否则只会拿到「未配置更新源」的失败结果
+        if (settings.state.value.feedUrl.isBlank()) return
         viewModelScope.launch {
             _checking.value = true
             val r = UpdateChecker.check(settings.state.value.feedUrl, installedCode, installedName)

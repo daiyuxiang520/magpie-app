@@ -49,6 +49,12 @@ data class HomeUi(
     val gatewayKey: String = "",
     /** 接入地址，如 http://<手机IP>:3425/v1 */
     val gatewayBaseUrl: String = "",
+    /**
+     * 构建时是否注入了更新源（BuildConfig.FEED_URL）。
+     * 没注入时（开源/自建包）不显示「检查更新」，也不弹「未配置更新源」——
+     * 那个按钮点了永远是这个提示，纯噪音。
+     */
+    val hasFeed: Boolean = false,
 )
 
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
@@ -78,12 +84,15 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             gm.status.collect { st -> _ui.value = _ui.value.copy(status = st) }
         }
-        // 启动后立刻查一次上游版本，之后每 6 小时一次（低频，与可见性无关，保留常驻）
-        viewModelScope.launch {
-            delay(1200)
-            while (isActive) {
-                checkUpdate()
-                delay(6 * 60 * 60 * 1000L)
+        // 启动后立刻查一次上游版本，之后每 6 小时一次（低频，与可见性无关，保留常驻）。
+        // 没有更新源时整段不启动：否则每 6 小时醒一次去失败一次，还会在首页弹「未配置更新源」。
+        if (settings.state.value.feedUrl.isNotBlank()) {
+            viewModelScope.launch {
+                delay(1200)
+                while (isActive) {
+                    checkUpdate()
+                    delay(6 * 60 * 60 * 1000L)
+                }
             }
         }
     }
@@ -111,6 +120,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun checkUpdate() {
+        // 没有更新源就直接不做事（按钮在 UI 层也已隐藏），避免无谓的网络与状态抖动
+        if (settings.state.value.feedUrl.isBlank()) return
         viewModelScope.launch {
             _ui.value = _ui.value.copy(checkingUpdate = true)
             val app = getApplication<Application>()
@@ -193,6 +204,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             todayReq = snap.today.req,
             todayFail = snap.today.fail,
             loaded = true,
+            hasFeed = settings.state.value.feedUrl.isNotBlank(),
         )
     }
 

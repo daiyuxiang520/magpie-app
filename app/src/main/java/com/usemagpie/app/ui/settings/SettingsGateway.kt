@@ -142,6 +142,9 @@ internal fun VersionSection(
 ) {
     val update by vm.update.collectAsStateWithLifecycle()
     val checking by vm.checking.collectAsStateWithLifecycle()
+    // 构建时没注入更新源（BuildConfig.FEED_URL 为空）时，检查更新永远失败：
+    // 不显示按钮、不显示「检查失败：未配置更新源」，只留一行说明。
+    val hasFeed = com.usemagpie.app.core.UpdateChecker.DEFAULT_FEED.isNotBlank()
 
     SectionCard(icon = Icons.Default.SystemUpdate, title = "版本") {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,7 +161,8 @@ internal fun VersionSection(
             val (txt, color) = when {
                 checking -> "检查中…" to MaterialTheme.colorScheme.onSurfaceVariant
                 u == null -> "未检查" to MaterialTheme.colorScheme.onSurfaceVariant
-                !u.ok -> "失败" to MaterialTheme.colorScheme.error
+                !u.ok -> if (hasFeed) "失败" to MaterialTheme.colorScheme.error
+                         else "—" to MaterialTheme.colorScheme.onSurfaceVariant
                 u.hasUpdate -> "有新版本" to MaterialTheme.colorScheme.primary
                 else -> "已最新" to MagpieStatus.success
             }
@@ -172,7 +176,7 @@ internal fun VersionSection(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        if (u != null && !u.ok) {
+        if (u != null && !u.ok && hasFeed) {
             Text(
                 "检查失败：${u.error ?: "未知"}",
                 style = MaterialTheme.typography.labelSmall,
@@ -181,12 +185,20 @@ internal fun VersionSection(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        OutlinedButton(
-            onClick = { vm.checkNow() },
-            enabled = !checking,
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(if (checking) "检查中…" else "检查更新", style = MaterialTheme.typography.labelMedium) }
+        if (hasFeed) {
+            OutlinedButton(
+                onClick = { vm.checkNow() },
+                enabled = !checking,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (checking) "检查中…" else "检查更新", style = MaterialTheme.typography.labelMedium) }
+        } else {
+            Text(
+                "此构建未内置更新源，不检查版本更新",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
