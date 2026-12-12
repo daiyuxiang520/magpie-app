@@ -511,7 +511,11 @@ private fun injectNativeCss(view: WebView) {
                反而退化成软件光栅化，表现为闪。这里只做绘制隔离。 */
             contain:layout paint style;
         }
-        .modal{background:rgba(0,0,0,.34)!important;contain:layout paint style}
+        /* 注意：这里不能加 !important。app.js 的 openModal/closeModal 用 Web Animations
+           对 .modal 的 background-color 做 VEIL_OFF 渐隐（正好是本页要治的「关闭时闪」），
+           而 !important 作者声明的优先级高于动画来源，会把渐隐压掉、遮罩一直黑着直到
+           hidden 才突消失。静止态靠「注入样式在 app.css 之后 + 同特异性」照样是 .34。 */
+        .modal{background:rgba(0,0,0,.34);contain:layout paint style}
         /* .pop 浮层同理：菜单弹出时不再靠大阴影撑层次 */
         .pop{box-shadow:0 0 0 1px var(--line), 0 4px 14px rgba(0,0,0,.16)!important}
 
@@ -555,7 +559,8 @@ private fun injectNativeCss(view: WebView) {
         append("dispatchEvent:function(){return false}};}}catch(e){}")
         append("return _mm(q);};}}}catch(e){}")
         // 顺手也设一次（双保险，且在 matchMedia 补丁之后的页面也能用）
-        append("try{document.documentElement.dataset.motion='reduce';}catch(e){}")
+        append("try{if(document.documentElement.dataset.motion!=='reduce'){")
+        append("document.documentElement.dataset.motion='reduce';}}catch(e){}")
         append("})();")
     }
     view.evaluateJavascript(js, null)

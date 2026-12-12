@@ -102,10 +102,8 @@ fun PanelAccountsScreen(nav: NavController) {
                 now = Instant.now()
                 error = null
                 noEndpoint = false
-                // 额度历史趋势：一次性读出所有账号的 7 天序列（文件很小，IO 线程）
-                trends = withContext(Dispatchers.IO) {
-                    it.associate { q -> trendKey(q) to QuotaHistory.series(nav.context, q.provider, q.user) }
-                }
+                // 额度历史趋势：一次读全文件并按账号分好组（别按账号各读一遍，O(账号数) 次全量读）
+                trends = withContext(Dispatchers.IO) { QuotaHistory.seriesAll(nav.context) }
             }
             .onFailure { e ->
                 when {
@@ -138,7 +136,7 @@ fun PanelAccountsScreen(nav: NavController) {
                     Column {
                         Text("账号额度", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(
-                            "$total 账号 · ${counts.ok} 正常 / ${counts.warn} 紧张 / ${counts.failed} 失败",
+                            countsLine(total, counts),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -213,38 +211,37 @@ fun PanelAccountsScreen(nav: NavController) {
                                     compareBy<QuotaApi.Quota> { rankOf(it, alertPct) }
                                         .thenBy { tightestRemaining(it) },
                                 )
-                                val out = ArrayList<Row>()
-                                val seenErrors = LinkedHashMap<String, Row>() // 同文案错误 → 聚合行
-                                val byProvider = LinkedHashMap<String, Int>() // provider → out 下标
+                                // 两遍构建，避免「error 聚合行 remove+add」把 provider 行下标挤错位：
+                                // rank2 里 transient（走 provider 合并）和 noQuotaInfo（走错误聚合）
+                                // 会交错，单遍边删边加会让 byProvider 里的旧下标指到别的行，
+                                // 把 workbuddy 的 keys 写进 velunqi 聚合行（丢名字和文案）。
+                                val providerRows = ArrayList<Row>()
+                                val byProviderIdx = LinkedHashMap<String, Int>() // provider → providerRows 下标
+                                val errorRows = LinkedHashMap<String, Row>()    // 文案 key → 聚合行（插入序）
                                 sorted.forEach { q ->
                                     if (needsGroupCard(q)) {
-                                        val key = errorKey(q.error)
-                                        val existing = seenErrors[key]
-                                        if (existing != null) {
-                                            // 同文案：合并账号名，不再新增一张卡；显示文本保留第一条原文
-                                            out.remove(existing)
-                                            val merged = existing.copy(names = existing.names + displayName(q))
-                                            seenErrors[key] = merged
-                                            out.add(merged)
-                                        } else {
+                                        val k = errorKey(q.error)
+                                        val cur = errorRows[k]
+                                        errorRows[k] = if (cur == null) {
                                             // 显示用原文（用户能看懂），只把 key 规范化用于合并
-                                            val row = Row(errorText = q.error.trim(), names = listOf(displayName(q)))
-                                            seenErrors[key] = row
-                                            out.add(row)
+                                            Row(errorText = q.error.trim(), names = listOf(displayName(q)))
+                                        } else {
+                                            cur.copy(names = cur.names + displayName(q))
                                         }
                                     } else {
-                                        // 同一 provider 的多个 key 合并成一张卡：
-                                        // 4 个「免费」原本 4 张重复卡片（余额还是同一个账号的），现在一张。
-                                        val idx = byProvider[q.provider]
+                                        val idx = byProviderIdx[q.provider]
                                         if (idx == null) {
-                                            byProvider[q.provider] = out.size
-                                            out.add(Row(keys = listOf(q)))
+                                            byProviderIdx[q.provider] = providerRows.size
+                                            providerRows.add(Row(keys = listOf(q)))
                                         } else {
-                                            val r = out[idx]
-                                            out[idx] = r.copy(keys = r.keys + q)
+                                            val r = providerRows[idx]
+                                            providerRows[idx] = r.copy(keys = r.keys + q)
                                         }
                                     }
                                 }
+                                val out = ArrayList<Row>(providerRows.size + errorRows.size)
+                                out.addAll(providerRows)
+                                out.addAll(errorRows.values)
                                 out
                             }
                             // 轻量包（无 bun）时明确提示，避免用户以为额度功能坏了
@@ -687,20 +684,36 @@ private fun rankOf(q: QuotaApi.Quota, pct: Int): Int = when {
     else -> 1
 }
 
-/** 顶部三类计数：正常 / 快用完 / 读取失败。临时加载提示归入正常。 */
-private data class Counts(val ok: Int, val warn: Int, val failed: Int)
+/**
+ * 顶部计数：正常 / 紧张 / 失败 / 无信息。
+ * 「无信息」= 有 error 但不是真失败（无余额信息、插件加载中）——这些确实拿不到数据，
+ * 归进「正常」会误导（用户看到 9 正常，其实 8 个没数据）。
+ */
+private data class Counts(val ok: Int, val warn: Int, val failed: Int, val info: Int)
 
 private fun countsOf(list: List<QuotaApi.Quota>, pct: Int): Counts {
-    var ok = 0; var warn = 0; var failed = 0
+    var ok = 0; var warn = 0; var failed = 0; var info = 0
     list.forEach { q ->
         when {
             isRealError(q) -> failed++
+            q.error.isNotBlank() -> info++ // transient / noQuotaInfo
             accountSignal(q, pct) == Signal.WARN -> warn++
             accountSignal(q, pct) == Signal.BAD -> warn++ // 已用完也算需关注
             else -> ok++
         }
     }
-    return Counts(ok, warn, failed)
+    return Counts(ok, warn, failed, info)
+}
+
+/** 顶部副标题：0 的档位不占地方，小屏也不会被截断。 */
+private fun countsLine(total: Int, c: Counts): String {
+    val parts = ArrayList<String>(5)
+    parts.add("$total 账号")
+    parts.add("${c.ok} 正常")
+    if (c.warn > 0) parts.add("${c.warn} 紧张")
+    if (c.failed > 0) parts.add("${c.failed} 失败")
+    if (c.info > 0) parts.add("${c.info} 无信息")
+    return parts.joinToString(" · ")
 }
 
 /**
@@ -986,8 +999,10 @@ private fun ProviderCard(
         else -> Signal.OK
     }
     val provider = keys.first().provider.ifBlank { keys.first().name }
-    val balances = keys.map { it.balance }.filter { it.isNotBlank() }
-    val sameBalance = balances.isNotEmpty() && balances.distinct().size == 1
+    // 只有「每个 key 都报出了余额，且完全相同」才认为它们是同一个账号的钱；
+    // 若部分 key 没有余额，不能把缺的也算进同一个数里。
+    val balances = keys.map { it.balance }
+    val sameBalance = balances.all { it.isNotBlank() } && balances.distinct().size == 1
     // 余额相同 → 是同一账号的钱，只在头部写一次；不同 → 每个 key 各写各的
     val accountBalance = if (sameBalance) balances.first() else ""
 
@@ -1024,7 +1039,10 @@ private fun ProviderCard(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                StatusBadge(worst, isError = false, transient = false)
+                // 全是「加载中」的 provider（如 3 个 WorkBuddy）要显示加载中，
+                // 不能因为无窗口数据就显示「正常」——与单卡 AccountCard 口径一致
+                val allTransient = keys.isNotEmpty() && keys.all { it.error.isNotBlank() && isTransientError(it.error) }
+                StatusBadge(worst, isError = false, transient = allTransient)
             }
 
             keys.forEachIndexed { i, q ->
@@ -1073,8 +1091,9 @@ private fun hasBunRuntime(ctx: android.content.Context): Boolean =
         java.io.File(ctx.applicationInfo.nativeLibraryDir, "libmagpiebun.so").exists()
     }.getOrDefault(true)
 
-/** 趋势数据 key：provider|user（user 不参与打码，仅做内存匹配）。 */
-private fun trendKey(q: QuotaApi.Quota): String = "${q.provider}|${q.user}"
+/** 趋势数据 key：provider|账号指纹，与 QuotaHistory.seriesAll 的分组键一致。 */
+private fun trendKey(q: QuotaApi.Quota): String =
+    "${q.provider}|${QuotaHistory.acctKey(q.user)}"
 
 /**
  * 近 7 天「最紧张窗口剩余」迷你趋势：一条 40dp 高的折线 + 首尾日期。
@@ -1124,7 +1143,7 @@ private fun TrendLine(points: List<Pair<String, Double>>) {
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            "${points.first().first.substring(5)} → 今",
+            points.first().first.let { if (it.length >= 10) it.substring(5) else it } + " → 今",
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant,
         )

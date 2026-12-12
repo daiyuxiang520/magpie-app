@@ -35,7 +35,7 @@ object QuotaHistory {
         val d: String = "",
         /** provider id。 */
         val p: String = "",
-        /** 账号（未打码，仅本地存储；展示时打码）。 */
+        /** 账号的不可逆指纹（[acctKey]），本地不落明文账号名。 */
         val u: String = "",
         /** 窗口名。 */
         val w: String = "",
@@ -51,6 +51,7 @@ object QuotaHistory {
      * 记录一轮读数。无有效窗口的账号（不限量 / 只有钱包余额 / 读失败）跳过。
      * 调用方：QuotaWatcher.check（已读到的数据顺手落盘，不额外发请求）。
      */
+    @Synchronized
     fun record(ctx: Context, quotas: List<QuotaApi.Quota>) {
         if (quotas.isEmpty()) return
         try {
@@ -62,7 +63,7 @@ object QuotaHistory {
                 if (windows.isEmpty()) continue
                 for (w in windows) {
                     val name = w.name.ifBlank { w.lane.ifBlank { "窗口" } }
-                    val p = Point(d = today, p = q.provider, u = q.user, w = name, r = w.remaining)
+                    val p = Point(d = today, p = q.provider, u = acctKey(q.user), w = name, r = w.remaining)
                     sb.append(json.encodeToString(Point.serializer(), p)).append('\n')
                 }
             }
@@ -80,20 +81,43 @@ object QuotaHistory {
      * 每天取该账号所有窗口里最小的 remaining（= 当天最危险的那个窗口）。
      * 无数据返回空列表（页面据此不画趋势）。
      */
-    fun series(ctx: Context, provider: String, user: String, days: Int = 7): List<Pair<String, Double>> {
+    fun series(ctx: Context, provider: String, user: String, days: Int = 7): List<Pair<String, Double>> =
+        seriesAll(ctx, days)["${provider}|${acctKey(user)}"].orEmpty()
+
+    /**
+     * 一次读全、按「provider|账号指纹」分好组的批量接口。
+     * 额度页有几十个账号时，逐个调 [series] 会把同一个文件读几十遍（O(账号数) 次全量读），
+     * 页面加载用这个即可。
+     */
+    @Synchronized
+    fun seriesAll(ctx: Context, days: Int = 7): Map<String, List<Pair<String, Double>>> {
         val points = readAll(ctx)
-        if (points.isEmpty()) return emptyList()
+        if (points.isEmpty()) return emptyMap()
         val from = LocalDate.now().minusDays((days - 1).toLong()).toString()
-        val byDay = LinkedHashMap<String, Double>()
+        // key -> (日期 -> 当天该账号最紧张的剩余)
+        val byAcct = LinkedHashMap<String, LinkedHashMap<String, Double>>()
         for (p in points) {
-            if (p.p != provider || p.u != user) continue
             if (p.d < from) continue
-            val cur = byDay[p.d]
-            if (cur == null || p.r < cur) byDay[p.d] = p.r
+            val k = "${p.p}|${p.u}"
+            val days2 = byAcct.getOrPut(k) { LinkedHashMap() }
+            val cur = days2[p.d]
+            if (cur == null || p.r < cur) days2[p.d] = p.r
         }
-        return byDay.entries
-            .sortedBy { it.key }
-            .map { it.key to it.value }
+        return byAcct.mapValues { (_, m) ->
+            m.entries.sortedBy { it.key }.map { it.key to it.value }
+        }
+    }
+
+    /** 账号指纹：本地只存哈希，不落明文邮箱/账号名。 */
+    fun acctKey(user: String): String {
+        if (user.isEmpty()) return ""
+        return try {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            val d = md.digest(user.toByteArray(Charsets.UTF_8))
+            d.joinToString("") { "%02x".format(it) }.take(16)
+        } catch (_: Exception) {
+            user.hashCode().toString(16)
+        }
     }
 
     /** 账号的历史是否够画一条线（至少 2 天才有趋势意义）。 */
