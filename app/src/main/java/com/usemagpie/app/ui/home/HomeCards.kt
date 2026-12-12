@@ -21,6 +21,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PauseCircle
@@ -43,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -347,50 +357,71 @@ internal fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
     }
 }
 
+
 /**
- * 「数据」快捷卡：三行直达 账号额度 / 用量预测 / 模型对比。
- * 每行副标题写它回答什么问题（哪个账号快用完 / 这月会用多少 / 哪条上游更稳），
- * 右侧用文本「›」当箭头（不引额外图标依赖）。白底细边框，与其它卡统一。
+ * 首页统一的「功能」入口卡：数据类（额度/预测/对比）+ 工具类（面板/供应商/用量/日志）。
+ *
+ * 原来这是两张卡（[DataShortcutsCard] 三行 + [EntryList] 五行），内容高度重叠、
+ * 首页因此堆了 7 块卡片要一直往下滚。现在合成一张、段内用细分隔线分「数据」「工具」两段，
+ * 每行统一「图标 + 标题/副标题 + ›」，视觉一致且更省高度。
  */
 @Composable
-internal fun DataShortcutsCard(nav: NavController) {
+internal fun HomeNavCard(nav: NavController, ui: HomeUi) {
     MagpieCard(modifier = Modifier.fillMaxWidth()) {
         Column {
-            Text(
-                "数据",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
-            )
-            DataShortcutRow("账号额度", "哪个账号快用完") { nav.navigate("panelAccounts") }
+            SectionLabel("数据")
+            NavRow("账号额度", "哪个账号快用完", Icons.Default.Key) { nav.navigate("panelAccounts") }
+            NavRow("用量预测", "这月会用多少", Icons.Default.Insights) { nav.navigate("panelForecast") }
+            NavRow("模型对比", "哪条上游更稳", Icons.Default.SettingsEthernet) { nav.navigate("compare") }
+
             HorizontalDivider(
-                Modifier.padding(start = 14.dp),
+                Modifier.padding(start = 56.dp, top = 2.dp, bottom = 2.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
-            DataShortcutRow("用量预测", "这月会用多少") { nav.navigate("panelForecast") }
-            HorizontalDivider(
-                Modifier.padding(start = 14.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            DataShortcutRow("模型对比", "哪条上游更稳") { nav.navigate("compare") }
+
+            SectionLabel("工具")
+            NavRow("面板", "网关、密钥、配置", Icons.Default.Dashboard) { nav.navigate("panelNative") }
+            NavRow("完整面板", "WebView 版控制台：全部功能", Icons.Default.Language) { nav.navigate("panel") }
+            NavRow(
+                "供应商",
+                if (ui.providerCount > 0) "已接入 ${'$'}{ui.providerCount} 个上游" else "管理上游 API Key",
+                Icons.AutoMirrored.Filled.List,
+            ) { nav.navigate("providers") }
+            NavRow("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart) { nav.navigate("usage") }
+            NavRow("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article) { nav.navigate("log") }
         }
     }
 }
 
+/** 段标题：小号灰字 + 左侧留白，把一张卡里的两组入口分开。 */
 @Composable
-private fun DataShortcutRow(title: String, sub: String, onClick: () -> Unit) {
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 2.dp),
+    )
+}
+
+/** 统一入口行：32dp 图标框 + 标题/副标题 + ›。 */
+@Composable
+private fun NavRow(title: String, sub: String, icon: ImageVector, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-            )
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
             Text(
                 sub,
                 style = MaterialTheme.typography.labelSmall,
@@ -399,10 +430,10 @@ private fun DataShortcutRow(title: String, sub: String, onClick: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text(
-            "›",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Icon(
+            Icons.Default.ChevronRight, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
         )
     }
 }

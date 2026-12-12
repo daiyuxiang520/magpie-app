@@ -98,8 +98,7 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
             ControlRow(ui, vm)
             UpdateCard(ui = ui, vm = vm)
             GatewayKeyCard(ui)
-            DataShortcutsCard(nav)
-            EntryList(nav, ui)
+            HomeNavCard(nav, ui)
             Footer(ui, vm)
             Spacer(Modifier.height(16.dp))
         }

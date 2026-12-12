@@ -192,60 +192,6 @@ private fun ExampleRow(name: String, how: String) {
     }
 }
 
-/** 四个功能入口：窄屏用整行列表（42dp 行高 + 副标题），比四个卡片更省高度也更好点。 */
-@Composable
-internal fun EntryList(nav: NavController, ui: HomeUi) {
-    val items = listOf(
-        Entry("面板", "网关、密钥、配置（原生概览）", Icons.Default.Dashboard, "panelNative"),
-        Entry("完整面板", "WebView 版控制台：全部功能", Icons.Default.Language, "panel"),
-        Entry("供应商", if (ui.providerCount > 0) "已接入 ${ui.providerCount} 个上游" else "管理上游 API Key", Icons.AutoMirrored.Filled.List, "providers"),
-        Entry("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart, "usage"),
-        Entry("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article, "log"),
-    )
-    MagpieCard(modifier = Modifier.fillMaxWidth()) {
-        Column {
-            items.forEachIndexed { i, e ->
-                if (i > 0) {
-                    HorizontalDivider(
-                        Modifier.padding(start = 56.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
-                Row(
-                    Modifier.fillMaxWidth().clickable { nav.navigate(e.route) }
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(e.icon, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(e.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
-                        Text(
-                            e.sub,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    Icon(
-                        Icons.Default.ChevronRight, null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-internal data class Entry(val label: String, val sub: String, val icon: ImageVector, val route: String)
 
 @Composable
 internal fun Footer(ui: HomeUi, vm: HomeViewModel) {

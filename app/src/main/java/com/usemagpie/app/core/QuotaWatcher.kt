@@ -36,10 +36,11 @@ class QuotaWatcher(private val ctx: Context) {
     /** 供 GatewayService 在 ioScope 里调用；自身完成节流、读缓存、判定、通知。 */
     suspend fun check() {
         try {
-            // 阈值 / 开关读设置：关闭或阈值<=0 时空操作（连节流时间戳都不动）
+            // 阈值 / 开关读设置。注意：告警可以关，但「额度历史」要一直记（额度页的趋势要用），
+            // 所以这里不提前 return，改成算出 alertOn 之后只在发通知那一步判断。
             val s = Settings.get(ctx).state.value
             val pct = s.quotaAlertPct
-            if (!s.quotaAlertOn || pct <= 0) return
+            val alertOn = s.quotaAlertOn && pct > 0
             val sp = ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             val nowMs = System.currentTimeMillis()
             val last = sp.getLong(KEY_LAST_CHECK, 0L)
@@ -49,6 +50,10 @@ class QuotaWatcher(private val ctx: Context) {
 
             // 只读缓存，禁止触发厂商重读
             val quotas = QuotaApi.fetch(ctx, asked = false).getOrNull() ?: return
+
+            // 额度历史：与告警开关无关，每轮读到的读数顺手落盘（额度页画趋势用）
+            runCatching { QuotaHistory.record(ctx, quotas) }
+            if (!alertOn) return
 
             val day = LocalDate.now().toString()
             val hits = ArrayList<String>(3)

@@ -28,6 +28,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.usemagpie.app.core.Usage
+import com.usemagpie.app.ui.theme.CardGap
+import com.usemagpie.app.ui.theme.PagePad
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -98,8 +100,8 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
             }
             LazyColumn(
                 Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                contentPadding = PaddingValues(start = PagePad, end = PagePad, top = 4.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(CardGap),
             ) {
                 item(key = "metrics") { MetricRow(s) }
                 item(key = "chart") { DayChart(s.byDay) }
@@ -133,7 +135,7 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
 @Composable
 private fun SegmentedRow(cur: Int, onPick: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         listOf(1 to "今日", 7 to "7 天", 30 to "30 天").forEach { (d, label) ->

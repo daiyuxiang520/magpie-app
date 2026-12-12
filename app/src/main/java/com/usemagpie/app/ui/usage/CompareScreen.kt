@@ -28,8 +28,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.usemagpie.app.core.CompareStats
+import com.usemagpie.app.ui.theme.CardGap
 import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.ui.theme.MagpieStatus
+import com.usemagpie.app.ui.theme.PagePad
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -181,8 +183,8 @@ fun CompareScreen(nav: NavController) {
                     val sortedRows = sortRows(current.rows, sort)
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        contentPadding = PaddingValues(start = PagePad, end = PagePad, top = 4.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(CardGap),
                     ) {
                         item(key = "table") { ModelTable(sortedRows) }
                         item(key = "note") { FooterNote(days) }
@@ -244,7 +246,7 @@ private fun InlineErrorBar(msg: String, onRetry: () -> Unit) {
 @Composable
 private fun DaysSwitch(cur: Int, onPick: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         listOf(7 to "近 7 天", 30 to "近 30 天").forEach { (d, label) ->

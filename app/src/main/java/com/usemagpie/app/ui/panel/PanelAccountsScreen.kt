@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.usemagpie.app.core.QuotaApi
+import com.usemagpie.app.core.QuotaHistory
 import com.usemagpie.app.core.Settings
 import com.usemagpie.app.ui.theme.MagpieCard
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +61,10 @@ fun PanelAccountsScreen(nav: NavController) {
     var now by remember { mutableStateOf(Instant.now()) }
     // 0=全部 1=快用完 2=有错误；跨配置变化/重组后仍记住选择
     var filter by rememberSaveable { mutableStateOf(0) }
+    /** provider|user -> 近 7 天剩余百分比序列（额度历史，可能为空） */
+    var trends by remember { mutableStateOf<Map<String, List<Pair<String, Double>>>>(emptyMap()) }
+    /** 轻量包提示条是否已被用户关掉 */
+    var lightHintDismissed by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val ctx = LocalContext.current
@@ -97,6 +102,10 @@ fun PanelAccountsScreen(nav: NavController) {
                 now = Instant.now()
                 error = null
                 noEndpoint = false
+                // 额度历史趋势：一次性读出所有账号的 7 天序列（文件很小，IO 线程）
+                trends = withContext(Dispatchers.IO) {
+                    it.associate { q -> trendKey(q) to QuotaHistory.series(nav.context, q.provider, q.user) }
+                }
             }
             .onFailure { e ->
                 when {
@@ -223,6 +232,10 @@ fun PanelAccountsScreen(nav: NavController) {
                                 }
                                 out
                             }
+                            // 轻量包（无 bun）时明确提示，避免用户以为额度功能坏了
+                            if (!lightHintDismissed && !hasBunRuntime(ctx)) {
+                                LightPackageHint(ctx) { lightHintDismissed = true }
+                            }
                             FilterChipsRow(selected = filter, onSelect = { filter = it })
                             if (rows.isEmpty()) {
                                 FilterEmpty(Modifier.weight(1f))
@@ -235,7 +248,7 @@ fun PanelAccountsScreen(nav: NavController) {
                                     items(rows.size) { i ->
                                         val row = rows[i]
                                         if (row.quota != null) {
-                                            AccountCard(row.quota, now, alertPct)
+                                            AccountCard(row.quota, now, alertPct, trends[trendKey(row.quota)].orEmpty())
                                         } else {
                                             ErrorGroupCard(row.errorText, row.names, errorLabel(row.errorText))
                                         }
@@ -332,7 +345,7 @@ private fun FilterEmpty(modifier: Modifier) {
 }
 
 @Composable
-private fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int) {
+private fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int, trend: List<Pair<String, Double>> = emptyList()) {
     val isError = isRealError(q)
     val transient = q.error.isNotBlank() && isTransientError(q.error)
     val signal = accountSignal(q, alertPct)
@@ -470,6 +483,8 @@ private fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int) {
                             }
                         }
                     }
+                    // ── 近 7 天剩余趋势（有历史才画）──
+                    TrendLine(trend)
                 }
             }
         }
@@ -915,4 +930,90 @@ private fun buildQuotaCsv(list: List<QuotaApi.Quota>): Pair<String, Int> {
         }
     }
     return sb.toString() to rows
+}
+
+/** 当前 APK 是否带 Bun 插件运行时（轻量包为 false）。 */
+private fun hasBunRuntime(ctx: android.content.Context): Boolean =
+    runCatching {
+        java.io.File(ctx.applicationInfo.nativeLibraryDir, "libmagpiebun.so").exists()
+    }.getOrDefault(true)
+
+/** 趋势数据 key：provider|user（user 不参与打码，仅做内存匹配）。 */
+private fun trendKey(q: QuotaApi.Quota): String = "${q.provider}|${q.user}"
+
+/**
+ * 近 7 天「最紧张窗口剩余」迷你趋势：一条 40dp 高的折线 + 首尾日期。
+ * 纯 Canvas 手画，不引图表库；不足 2 天数据时不画（[QuotaHistory.hasTrend] 同口径）。
+ */
+@Composable
+private fun TrendLine(points: List<Pair<String, Double>>) {
+    if (points.size < 2) return
+    val cs = MaterialTheme.colorScheme
+    Spacer(Modifier.height(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "近 ${points.size} 天",
+            style = MaterialTheme.typography.labelSmall,
+            color = cs.onSurfaceVariant,
+            modifier = Modifier.width(64.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        androidx.compose.foundation.Canvas(
+            Modifier.weight(1f).height(34.dp),
+        ) {
+            val n = points.size
+            val dx = if (n > 1) size.width / (n - 1) else size.width
+            // y：0% 在底，100% 在顶
+            fun yOf(r: Double): Float {
+                val t = (r / 100.0).coerceIn(0.0, 1.0).toFloat()
+                return size.height - t * size.height
+            }
+            val path = androidx.compose.ui.graphics.Path()
+            points.forEachIndexed { i, (_, r) ->
+                val x = dx * i
+                val y = yOf(r)
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path,
+                color = cs.primary,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f),
+            )
+            // 末点画一个圆，强调「现在」
+            val last = points.last().second
+            drawCircle(
+                color = cs.primary,
+                radius = 3.5f,
+                center = androidx.compose.ui.geometry.Offset(dx * (n - 1), yOf(last)),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "${points.first().first.substring(5)} → 今",
+            style = MaterialTheme.typography.labelSmall,
+            color = cs.onSurfaceVariant,
+        )
+    }
+}
+
+/** 轻量包提示：装了不含 libmagpiebun.so 的包时，插件类供应商的额度读不出来，得说清楚。 */
+@Composable
+private fun LightPackageHint(ctx: android.content.Context, onDismiss: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "当前为轻量包 · 不含 JS 插件运行时；插件类供应商（如 WorkBuddy）的额度读不出来，换标准包可解",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                Text("知道了", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
 }
