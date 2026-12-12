@@ -32,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.ui.theme.MagpieStatus
 
 /** 全局统一的卡片圆角与区块间距，避免此前 12/14/16/18/20dp 混用。 */
@@ -342,5 +344,65 @@ internal fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
             Spacer(Modifier.width(6.dp))
             Text("重启")
         }
+    }
+}
+
+/**
+ * 「数据」快捷卡：三行直达 账号额度 / 用量预测 / 模型对比。
+ * 每行副标题写它回答什么问题（哪个账号快用完 / 这月会用多少 / 哪条上游更稳），
+ * 右侧用文本「›」当箭头（不引额外图标依赖）。白底细边框，与其它卡统一。
+ */
+@Composable
+internal fun DataShortcutsCard(nav: NavController) {
+    MagpieCard(modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Text(
+                "数据",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+            )
+            DataShortcutRow("账号额度", "哪个账号快用完") { nav.navigate("panelAccounts") }
+            HorizontalDivider(
+                Modifier.padding(start = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            DataShortcutRow("用量预测", "这月会用多少") { nav.navigate("panelForecast") }
+            HorizontalDivider(
+                Modifier.padding(start = 14.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            DataShortcutRow("模型对比", "哪条上游更稳") { nav.navigate("compare") }
+        }
+    }
+}
+
+@Composable
+private fun DataShortcutRow(title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+            Text(
+                sub,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            "›",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

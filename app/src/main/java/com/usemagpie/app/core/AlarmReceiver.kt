@@ -25,7 +25,10 @@ class AlarmReceiver : BroadcastReceiver() {
 
         if (quick) {
             if (gm.isProcessAlive()) { gm.refreshUptime(); AlarmScheduler.schedule(context); return }
-            if (gm.probePanel(PROBE_MS)) { gm.refreshUptime(); AlarmScheduler.schedule(context); return }
+            // 端口在线且认我们的 key 才算健康；被外部 magpie 占用（不认本机 key）不当健康，
+            // 避免每次开机新 key 的旧 URL 失效还被误判为「网关正常」。
+            if (gm.probePanel(PROBE_MS) && gm.panelAcceptsOurKey(PROBE_MS)) { gm.refreshUptime(); AlarmScheduler.schedule(context); return }
+            if (gm.probePanel(PROBE_MS)) LogBus.emit("[app] 快速补拉：端口被外部实例占用（不认本机 key），无法接管")
             LogBus.emit("[app] 快速补拉：网关未运行，重新拉起")
             GatewayService.start(context)
             AlarmScheduler.schedule(context)
@@ -39,10 +42,17 @@ class AlarmReceiver : BroadcastReceiver() {
             return
         }
 
-        // 3) 句柄丢了但网关可能还在（App 进程被杀后子进程常继续持端口），先探一下，
-        //    探到在跑就绝不重启。PROBE_MS 只影响「端口黑洞」这种异常情形。
+        // 3) 句柄丢了但网关可能还在（App 进程被杀后子进程常继续持端口），先探一下。
+        //    必须「端口在线 且 认本机 key」才算健康：外部 magpie 占端口时不认我们的 key，
+        //    若在这里当作健康，就会掩盖「开机后 URL 变化」的根因（外部实例每次换新 key）。
         if (gm.probePanel(PROBE_MS)) {
-            gm.refreshUptime()
+            if (gm.panelAcceptsOurKey(PROBE_MS)) {
+                gm.refreshUptime()
+                AlarmScheduler.schedule(context)
+                return
+            }
+            // 端口被外来实例占用：抢不到端口，盲目 start 只会失败；明确告警交用户处理。
+            LogBus.emit("[app] 定时探活：面板端口被外部 magpie 占用（不认本机 key），请关闭其自启后重启本 App")
             AlarmScheduler.schedule(context)
             return
         }

@@ -41,6 +41,10 @@ class Settings private constructor(
         val dailyReqLimit: Int = 0,
         /** 每日失败数上限：0＝不启用（默认）。 */
         val dailyFailLimit: Int = 0,
+        /** 额度预警开关：默认开。关掉后 QuotaWatcher 是空操作。 */
+        val quotaAlertOn: Boolean = true,
+        /** 额度预警阈值百分比：窗口剩余低于该值时提醒；0＝关闭。默认 10。 */
+        val quotaAlertPct: Int = 10,
     )
 
     private val _state = MutableStateFlow(load())
@@ -48,7 +52,7 @@ class Settings private constructor(
 
     private fun load(): Snapshot {
         var webKey = sp.getString(KEY_WEB, null) ?: ""
-        if (webKey.isBlank()) { webKey = genKey(); sp.edit().putString(KEY_WEB, webKey).apply() }
+        if (webKey.isBlank()) { webKey = genKey(); sp.edit().putString(KEY_WEB, webKey).commit() }
         val gatewayKey = sp.getString(KEY_GATEWAY_KEY, null) ?: ""
         return Snapshot(
             panelPort = sp.getInt(KEY_PANEL_PORT, 3430),
@@ -61,6 +65,14 @@ class Settings private constructor(
             batterySaver = sp.getBoolean(KEY_SAVER, true),
             dailyReqLimit = sp.getInt(KEY_DAILY_REQ_LIMIT, 0).coerceAtLeast(0),
             dailyFailLimit = sp.getInt(KEY_DAILY_FAIL_LIMIT, 0).coerceAtLeast(0),
+            quotaAlertOn = sp.getBoolean(KEY_QUOTA_ALERT_ON, true),
+            quotaAlertPct = sp.getInt(KEY_QUOTA_ALERT_PCT, 10).let { v ->
+                when {
+                    v == 0 -> 0            // 0 = 关闭
+                    v in 5..50 -> v        // 正常阈值
+                    else -> 10             // 坏值回落默认
+                }
+            },
         )
     }
 
@@ -76,6 +88,24 @@ class Settings private constructor(
     fun setAllowLan(b: Boolean) { sp.edit().putBoolean(KEY_LAN, b).apply(); _state.value = _state.value.copy(allowLan = b) }
     fun setFeedUrl(u: String) { val v = u.trim(); sp.edit().putString(KEY_FEED, v).apply(); _state.value = _state.value.copy(feedUrl = v) }
     fun setGatewayKey(k: String) { val v = k.trim(); sp.edit().putString(KEY_GATEWAY_KEY, v).apply(); _state.value = _state.value.copy(gatewayKey = v) }
+
+    /**
+     * 设置面板 webKey：trim 后校验长度 >=16 且只含 [A-Za-z0-9-._~]；
+     * 用 commit() 同步落盘（webKey 低频写，避免进程被杀时丢写），并同步更新内存 StateFlow。
+     * 返回 true = 真的改了；非法或与当前值相同返回 false。
+     */
+    fun setWebKey(k: String): Boolean {
+        val v = k.trim()
+        if (v.length < 16) return false
+        val allowed = v.all { c ->
+            c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '.' || c == '_' || c == '~'
+        }
+        if (!allowed) return false
+        if (_state.value.webKey == v) return false
+        val ok = sp.edit().putString(KEY_WEB, v).commit()
+        if (ok) _state.value = _state.value.copy(webKey = v)
+        return ok
+    }
     /** 省电档位开关。切换后立即取消旧档位排的闹钟/Job 并按新档位重排（KeepAlive.applyPowerProfile）。 */
     fun setBatterySaver(b: Boolean) {
         sp.edit().putBoolean(KEY_SAVER, b).apply()
@@ -97,7 +127,20 @@ class Settings private constructor(
         _state.value = _state.value.copy(dailyFailLimit = n)
     }
 
-    fun regenerateWebKey(): String { val k = genKey(); sp.edit().putString(KEY_WEB, k).apply(); _state.value = _state.value.copy(webKey = k); return k }
+    /** 额度预警开关。 */
+    fun setQuotaAlertOn(b: Boolean) {
+        sp.edit().putBoolean(KEY_QUOTA_ALERT_ON, b).apply()
+        _state.value = _state.value.copy(quotaAlertOn = b)
+    }
+
+    /** 额度预警阈值：0＝关闭；否则 coerceIn(5, 50)。 */
+    fun setQuotaAlertPct(v: Int) {
+        val n = if (v <= 0) 0 else v.coerceIn(5, 50)
+        sp.edit().putInt(KEY_QUOTA_ALERT_PCT, n).apply()
+        _state.value = _state.value.copy(quotaAlertPct = n)
+    }
+
+    fun regenerateWebKey(): String { val k = genKey(); sp.edit().putString(KEY_WEB, k).commit(); _state.value = _state.value.copy(webKey = k); return k }
 
     val panelHost: String get() = if (_state.value.allowLan) "0.0.0.0" else "127.0.0.1"
     val panelUrl: String get() = "http://127.0.0.1:${_state.value.panelPort}/?k=${_state.value.webKey}"
@@ -114,6 +157,8 @@ class Settings private constructor(
         private const val KEY_SAVER = "battery_saver"
         private const val KEY_DAILY_REQ_LIMIT = "daily_req_limit"
         private const val KEY_DAILY_FAIL_LIMIT = "daily_fail_limit"
+        private const val KEY_QUOTA_ALERT_ON = "quota_alert_on"
+        private const val KEY_QUOTA_ALERT_PCT = "quota_alert_pct"
 
         @Volatile private var INSTANCE: Settings? = null
 

@@ -75,7 +75,18 @@ android {
         buildConfig = true
     }
     packaging {
-        jniLibs { useLegacyPackaging = true }
+        jniLibs {
+            // true：native 库以压缩形式存放在 APK 里（80MB 级），安装时解压到 lib 目录。
+            // 改成 false 会让 APK 直接膨胀到 ~190MB（未压缩 .so），不值得，保持 true。
+            useLegacyPackaging = true
+            // 可选「轻量包」：-Pmagpie.dropBun=true 时剔掉 Bun 插件运行时（未压缩 86MB，
+            // 压缩后约占 APK 30~40MB）。网关不依赖它启动（GatewayManager 只在文件存在时
+            // 才设 MAGPIE_BUN），代价是面板里依赖 JS 插件运行时的插件功能不可用。
+            if (prop("magpie.dropBun")?.toBoolean() == true) {
+                // AGP 的 jniLibs.excludes 按「包内路径」匹配，必须用 **/ 前缀才会命中
+                excludes += "**/libmagpiebun.so"
+            }
+        }
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     }
 }

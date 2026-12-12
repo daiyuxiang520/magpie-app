@@ -33,7 +33,12 @@ class BootReceiver : BroadcastReceiver() {
                 val now = System.currentTimeMillis()
                 if (now - lastUnlockAt < UNLOCK_THROTTLE_MS) return
                 lastUnlockAt = now
-                if (gm.probePanel(300)) return
+                // 端口在线但认不出本机 key = 外部实例占用，不当健康、也不盲目重启抢端口
+                if (gm.probePanel(300)) {
+                    if (gm.panelAcceptsOurKey(300)) return
+                    LogBus.emit("[app] 解锁事件：面板端口被外部实例占用（不认本机 key），跳过拉起")
+                    return
+                }
                 LogBus.emit("[app] 解锁事件：网关未运行，拉起")
                 GatewayService.start(context)
                 AlarmScheduler.schedule(context)

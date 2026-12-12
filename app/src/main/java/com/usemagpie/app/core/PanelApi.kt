@@ -319,11 +319,19 @@ object PanelApi {
     @Synchronized
     private fun dropSession() { session = null }
 
-    private fun open(s: Settings.Snapshot, path: String, post: Boolean, postBody: String? = null): Pair<Int, String> {
+    private fun open(
+        s: Settings.Snapshot,
+        path: String,
+        post: Boolean,
+        postBody: String? = null,
+        readMs: Int = 6000,
+    ): Pair<Int, String> {
         val cookie = ensureSession(s)
         val conn = (URL("http://127.0.0.1:${s.panelPort}$path").openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000
-            readTimeout = 6000
+            // 额度接口的 ?asked=1 会让 magpie 现场向各厂商账号重读（服务端自己上限 12s），
+            // 6s 的默认读超时会把「慢但成功」的读取判成失败，所以允许调用方放宽。
+            readTimeout = readMs
             requestMethod = if (post) "POST" else "GET"
             setRequestProperty("Accept", "application/json")
             if (post) setRequestProperty("Content-Type", "application/json")
@@ -347,14 +355,20 @@ object PanelApi {
     }
 
     /** 带 401 重登重试的公共执行器。 */
-    private suspend fun exec(ctx: Context, path: String, post: Boolean = false, postBody: String? = null): Pair<Int, String> =
+    private suspend fun exec(
+        ctx: Context,
+        path: String,
+        post: Boolean = false,
+        postBody: String? = null,
+        readMs: Int = 6000,
+    ): Pair<Int, String> =
         withContext(Dispatchers.IO) {
             val s = Settings.get(ctx).state.value
-            var r = open(s, path, post, postBody)
+            var r = open(s, path, post, postBody, readMs)
             if (r.first == 401) {
                 // 会话过期/key 被重置：清缓存重登一次
                 dropSession()
-                r = open(s, path, post, postBody)
+                r = open(s, path, post, postBody, readMs)
             }
             r
         }
@@ -375,6 +389,26 @@ object PanelApi {
     /** 拉一次 state（GET /api/state）。 */
     suspend fun fetchState(ctx: Context): Result<State> =
         runCatching { exec(ctx, "/api/state") }.mapBody()
+
+    /** 通用 GET：返回原始 body（额度接口用）。401/非 2xx 抛带可读信息的 IllegalStateException（空 body 兜底成 "面板返回 HTTP <code>"）。 */
+    suspend fun getJson(ctx: Context, path: String): Result<String> = runCatching {
+        // 额度接口 ?asked=1 会现场读厂商（服务端上限 12s），这里给 25s 读超时
+        val (code, body) = exec(ctx, path, readMs = 25_000)
+        when {
+            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+            code !in 200..299 -> throw IllegalStateException(panelErrMsg(code, body))
+            else -> body
+        }
+    }
+
+    /** 通用 GET：返回 (code, body)，非 2xx 不抛异常（业务层如额度接口据此精确判 404）。同样 25s 读超时。 */
+    suspend fun getJsonWithCode(ctx: Context, path: String): Result<Pair<Int, String>> = runCatching {
+        exec(ctx, path, readMs = 25_000)
+    }
+
+    /** 非 2xx 的可读错误文案：取 body 首行（非空白）+截断，空则回退 HTTP code。 */
+    private fun panelErrMsg(code: Int, body: String): String =
+        body.lineSequence().firstOrNull()?.take(160)?.takeIf { it.isNotBlank() } ?: "面板返回 HTTP $code"
 
     /**
      * 对某个 agent 执行操作（POST /api/agents/{action}/{id}）。

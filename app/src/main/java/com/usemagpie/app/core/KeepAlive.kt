@@ -161,8 +161,12 @@ class KeepAliveJobService : JobService() {
             LogBus.emit("[app] JobScheduler 探活：网关未运行，重新拉起")
             GatewayService.start(this)
             AlarmScheduler.schedule(this)
-        } else {
+        } else if (gm.panelAcceptsOurKey(400)) {
+            // 端口在线且认本机 key = 自己上个进程残留，健康
             gm.refreshUptime()
+        } else {
+            // 端口在线但不认本机 key = 外部实例占用，不抢端口、明确告警
+            LogBus.emit("[app] JobScheduler 探活：面板端口被外部 magpie 占用（不认本机 key），跳过")
         }
         jobFinished(params, false)
         return false

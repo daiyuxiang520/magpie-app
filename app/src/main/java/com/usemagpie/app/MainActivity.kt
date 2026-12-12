@@ -27,13 +27,17 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.usemagpie.app.ui.home.HomeScreen
 import com.usemagpie.app.ui.log.LogScreen
+import com.usemagpie.app.ui.panel.PanelAccountsScreen
+import com.usemagpie.app.ui.panel.PanelForecastScreen
 import com.usemagpie.app.ui.panel.PanelKeysScreen
 import com.usemagpie.app.ui.panel.PanelOverviewScreen
 import com.usemagpie.app.ui.panel.PanelProvidersScreen
 import com.usemagpie.app.ui.panel.PanelScreen
 import com.usemagpie.app.ui.providers.ProvidersScreen
+import com.usemagpie.app.ui.settings.DiagnosticsScreen
 import com.usemagpie.app.ui.settings.SettingsScreen
 import com.usemagpie.app.ui.theme.MagpieTheme
+import com.usemagpie.app.ui.usage.CompareScreen
 import com.usemagpie.app.ui.usage.FailuresScreen
 import com.usemagpie.app.ui.usage.UsageScreen
 import java.util.Locale
@@ -76,6 +80,11 @@ class MainActivity : ComponentActivity() {
             PAGE_LOG, "logs", "日志" -> PAGE_LOG
             PAGE_PANEL, "面板" -> PAGE_PANEL
             PAGE_HOME, "main", "首页" -> PAGE_HOME
+            // 通知/深链直达数据页（额度预警通知点开走 accounts）
+            PAGE_ACCOUNTS, "额度", "quota", "quotas" -> ROUTE_ACCOUNTS
+            PAGE_FORECAST, "预测", "forecast" -> ROUTE_FORECAST
+            PAGE_COMPARE, "对比", "compare" -> ROUTE_COMPARE
+            PAGE_DIAGNOSTICS, "诊断", "崩溃", "crash" -> ROUTE_DIAGNOSTICS
             else -> return
         }
         intent.removeExtra(EXTRA_PAGE)
@@ -96,6 +105,17 @@ class MainActivity : ComponentActivity() {
         const val PAGE_LOG = "log"
         const val PAGE_PANEL = "panel"
         const val PAGE_HOME = "home"
+        /** 通知/深链用的页面别名（与导航 rout 名分开，避免两套字符串漂移）。 */
+        const val PAGE_ACCOUNTS = "accounts"
+        const val PAGE_FORECAST = "forecast"
+        const val PAGE_COMPARE = "compare"
+        const val PAGE_DIAGNOSTICS = "diagnostics"
+
+        /** 导航路由名（NavHost 里注册的）。 */
+        const val ROUTE_ACCOUNTS = "panelAccounts"
+        const val ROUTE_FORECAST = "panelForecast"
+        const val ROUTE_COMPARE = "compare"
+        const val ROUTE_DIAGNOSTICS = "diagnostics"
     }
 }
 
@@ -134,6 +154,14 @@ private fun AppRoot(navAsk: MutableState<NavAsk?>) {
                 composable("panelNative") { PanelOverviewScreen(nav) }
                 composable("panelKeys") { PanelKeysScreen(nav) }
                 composable("panelProviders") { PanelProvidersScreen(nav) }
+                // 账号余额/额度原生页（GET /api/usage/quotas）
+                composable(MainActivity.ROUTE_ACCOUNTS) { PanelAccountsScreen(nav) }
+                // 用量预测（本机 usage.jsonl 外推）
+                composable(MainActivity.ROUTE_FORECAST) { PanelForecastScreen(nav) }
+                // 模型 × 上游对比（usage.jsonl 交叉聚合）
+                composable(MainActivity.ROUTE_COMPARE) { CompareScreen(nav) }
+                // 崩溃诊断（设置 → 诊断进入）
+                composable(MainActivity.ROUTE_DIAGNOSTICS) { DiagnosticsScreen(nav) }
                 composable("providers") { ProvidersScreen(nav) }
                 composable("usage") { UsageScreen(nav) }
                 composable("failures") { FailuresScreen(nav) }

@@ -1,5 +1,6 @@
 package com.usemagpie.app.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.MainActivity
 import com.usemagpie.app.core.GatewayService
 import com.usemagpie.app.ui.theme.UiPrefs
 import kotlinx.coroutines.launch
@@ -147,6 +149,9 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                 }
             }
 
+            // ── 额度预警（P2：账号剩余额度低于阈值时发通知）──
+            if (shown("quotaAlert")) item(key = "quotaAlert") { QuotaAlertSettings() }
+
             // ── 外观 ──
             if (shown("appearance")) item(key = "appearance") {
                 SectionCard(icon = Icons.Default.Palette, title = "外观") {
@@ -213,6 +218,28 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
             // ── 保活体检（4 项权限集中一处，缺哪项点哪项） ──
             if (shown("keepHealth")) item(key = "keepHealth") { KeepHealthSection(ctx) }
+
+            // ── 诊断（崩溃现场） ──
+            if (shown("diagnostics")) item(key = "diagnostics") {
+                SectionCard(icon = Icons.Default.Warning, title = "诊断") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { nav.navigate(MainActivity.ROUTE_DIAGNOSTICS) }
+                            .padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("崩溃记录", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                "崩溃时自动落盘，可查看 / 复制 / 导出 / 清空",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
         }
     }
 }
@@ -246,6 +273,8 @@ private val SETTINGS_GROUPS = listOf(
     SettingsGroup("gatewayBin", "网关二进制", "单独更新 / 回退", "网关 二进制 更新 回退 下载"),
     SettingsGroup("keepAlive", "后台保活", "自启动白名单", "保活 后台 自启动 白名单 应用详情 守护"),
     SettingsGroup("keepHealth", "保活体检", "悬浮图层 / 电池 / 闹钟 / 通知", "体检 权限 悬浮 图层 电池 优化 精确 闹钟 通知"),
+    SettingsGroup("quotaAlert", "额度预警", "账号剩余额度 / 通知阈值", "额度 余额 预警 通知 阈值 剩余 quota 账号"),
+    SettingsGroup("diagnostics", "诊断", "崩溃记录 / 导出", "诊断 崩溃 闪退 crash 记录 导出"),
 )
 
 /** 设置页顶部搜索框：单行 + 放大镜 + 有内容时给清空按钮。 */

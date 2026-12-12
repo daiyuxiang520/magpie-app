@@ -23,7 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +33,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.Settings
@@ -81,6 +83,14 @@ fun PanelScreen(nav: NavController) {
     val navigator = remember(panelUrl) {
         PanelNavigator(ctx, localHosts, webViewState, pendingExternal)
     }
+
+    // 面板深浅跟随：统一用 App 主题的 surface 做 WebView 背景 / 兜底底色 / setBackgroundColor，
+    // 不再硬编码 0xFF12151B（浅色主题下会「浅面板配深底」不协调）。
+    // surfaceArgb 强制不透明（alpha=255），避免半透明 surface 让底下的白/深色透出来。
+    val surface = MaterialTheme.colorScheme.surface
+    // 本机编译用的 android.jar 是裁剪版（没有 android.graphics.ColorUtils），
+    // 直接按位把 alpha 置 255：ARGB 高 8 位清掉再或上 0xFF000000。
+    val surfaceArgb = remember(surface) { surface.toArgb() or 0xFF000000.toInt() }
 
     // 返回键：先让网页后退，退无可退才离开面板（外链也进网页历史）
     BackHandler(enabled = true) {
@@ -136,8 +146,8 @@ fun PanelScreen(nav: NavController) {
     ) { pad ->
         Box(
             Modifier.padding(pad).fillMaxSize()
-                // 兜底底色：与 WebView 背景一致，任何一帧都不露系统白
-                .background(Color(0xFF12151B)),
+                // 兜底底色：与 WebView 背景（主题 surface）一致，任何一帧都不露系统白
+                .background(surface),
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -189,9 +199,19 @@ fun PanelScreen(nav: NavController) {
                         ws.setSupportZoom(false)
                         // 硬件层渲染，软件层在长列表 SPA 上滚动明显更慢
                         setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
-                        // WebView 默认白底：SPA 切页重绘的那一瞬会把白底露出来，
-                        // 深色主题下就是明显的一下白闪。设成页面底色（近黑）后不可见。
-                        setBackgroundColor(0xFF12151B.toInt())
+                        // 深浅跟随：让 WebView 按 App 主题自动暗化。
+                        // 优先 algorithmic darkening（API 33+ 官方方式，经 webkit 兼容层）；
+                        // 旧内核回落到已废弃的 FORCE_DARK。全部 feature 守卫 + runCatching，
+                        // 老设备/不支持的情况就当没设，绝不崩。
+                        runCatching {
+                            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                                WebSettingsCompat.setAlgorithmicDarkeningAllowed(ws, true)
+                            } else if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                                WebSettingsCompat.setForceDark(ws, WebSettingsCompat.FORCE_DARK_ON)
+                            }
+                        }
+                        // WebView 默认白底：SPA 切页重绘那一瞬会把白底露出来；设成 App 主题 surface 后不可见。
+                        setBackgroundColor(surfaceArgb)
 
                         webViewClient = object : WebViewClient() {
 
@@ -216,11 +236,18 @@ fun PanelScreen(nav: NavController) {
                             }
 
                             override fun onPageFinished(v: WebView?, url: String?) {
-                                loading.value = false
-                                firstLoad.value = false
                                 canGoBack.value = v?.canGoBack() == true
-                                // 原生化：页面加载完成后注入保守 CSS，屏蔽网页感元素
-                                v?.let { injectNativeCss(it) }
+                                if (firstLoad.value) firstLoad.value = false
+                                // 原生化：页面加载完成后注入保守 CSS。只在真实面板页注入
+                                // （幂等 style id，已存在则更新内容），跳过 about:blank，
+                                // 减少一次无谓的 JS 执行。
+                                if (v != null && !url.isNullOrBlank() && url != "about:blank") {
+                                    injectNativeCss(v)
+                                }
+                                // 骨架屏延迟一帧再撤：WebView 的完成帧是异步绘制的，若和
+                                // onPageFinished 同帧撤掉骨架遮罩，会出现「骨架已撤、内容首帧
+                                // 未画」的空白一帧闪烁。post 到下一帧再撤可消除这一帧。
+                                if (v != null) v.post { loading.value = false } else loading.value = false
                             }
 
                             override fun onReceivedError(v: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
@@ -422,21 +449,57 @@ private fun PanelSkeleton() {
 }
 
 /**
- * 原生化 CSS 注入。
+ * 原生化 CSS 注入（面板移动端弹层修复）。
  *
- * 拿不到线上 magpie 面板的真实 DOM，因此只用「通用兜底」选择器：
- * 仅隐藏明显暴露浏览器/网址感的元素，不动正常正文与交互。
- *  - 各类滚动条（Webkit / Firefox / IE）；
- *  - 页脚里指向 http(s) 的外链（常见的 footer / powered-by 区域），保留相对链接与正文。
- * 若后续拿到真实面板结构，可在此按类名精确收敛。
+ * 全部规则都靠 !important 压过 app.css，且作用域固定在 .modal / .pop 内，不动正文与普通交互。
+ * 真实样式表 /tmp/app.css（= 上游 internal/gui/assets/app.css）核对到的位置：
+ *   .modal                 5412   fixed 遮罩，padding:max(28px,grip) 24px，background:rgba(0,0,0,.28)+backdrop blur(8px)
+ *   .modal .dialog         5442   width:min(600px,100%)，display:flex column
+ *   .modal .dialog.roomy   5452   供应商编辑用的宽弹层 width:min(max(600px,56vw),880px,100%)
+ *   .editor                4273   两列 grid：fit-content(132px) minmax(0,1fr)
+ *   .editor .segs / .opt   4488 / 4485 · 4490   协议/选项条（.segs 容器 + .opt 选项）
+ *   .editor .bar           4577   底部按钮行
+ *   .ebody                 5457   .modal .editor.framed > .ebody，弹层滚动主体
+ *   .pop                   2861   浮层固定 width:320px，background:var(--pop-bg)+blur(24px)
+ *   --pop-bg               53(亮 rgba(255,255,255,.94)) / 96,110(深 rgba(38,38,43,.96))
+ * 关键事实：上游所有手机适配都写在 body.web 下（@media 418/451 与 5650 的 body.web .editor 单列等），
+ * 而本 WebView 加载的 body 没有 .web 类，那些规则整段不生效 —— 所以这里不依赖 body 类，直接对 .modal/.pop 收敛。
  */
 private fun injectNativeCss(view: WebView) {
     val css = """
-        /* 关掉全部毛玻璃：面板 CSS 里有 12 处 backdrop-filter:blur(...)，
-           Android WebView 每次重绘都要重算模糊（浮层打开/滚动/切页时最明显），
-           是卡顿与闪烁的头号来源。--pop-bg 本身就是 94%~96% 不透明，
-           去掉模糊后视觉差异极小，但绘制成本降到几乎为零。 */
+        /* (1) --pop-bg 覆盖为不透明：全局禁 backdrop-filter 后，.pop(2861) 的半透明白底
+           会透出下层列表 = 用户看到的「纯白空块」。保留禁模糊做性能优化，但底色改纯色，去模糊后不再露底。
+           亮色 #fff / 深色 #26262b，并同时覆盖 :root 默认、data-theme 显式与系统深色三种情形。 */
+        :root{--pop-bg:#ffffff!important}
+        :root[data-theme="light"]{--pop-bg:#ffffff!important}
+        @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pop-bg:#26262b!important}}
+        :root[data-theme="dark"]{--pop-bg:#26262b!important}
+
+        /* (2) 性能：仍关掉全部 backdrop-filter（原规则保留）。只去掉模糊，不改布局；
+           半透明底已在 (1) 改纯色，所以不会再出现白块露底。 */
         *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+
+        /* (3) 窄屏弹层自适应：手机宽度或触屏指针。上游 body.web 的移动端规则在本 WebView 不生效，这里补齐。 */
+        @media (max-width:820px), (pointer:coarse){
+          /* .modal(5412) 原 padding 24px 在手机上把 dialog 挤得更窄：收到 12px */
+          .modal{padding:12px!important}
+          /* .modal .dialog(5442)/.dialog.roomy(5452)：锁到视口宽 -16px，不再超出被横向裁切 */
+          .modal .dialog, .modal .dialog.roomy{width:calc(100vw - 16px)!important;max-width:calc(100vw - 16px)!important;min-width:0!important}
+          /* 弹层内子项一律允许收缩：.editor(4273) 的 fit-content(132px) 列 / 固定宽控件不再撑破 dialog */
+          .modal .dialog *{min-width:0!important}
+          /* 编辑弹层主体：上游只在 body.web 下才单列(5650)，这里强制单列，杜绝横向裁切 */
+          .modal .dialog .editor, .modal .dialog .editor.framed > .ebody{grid-template-columns:minmax(0,1fr)!important}
+          /* .ebody(5457) 的 overflow-y:auto 会连带把 overflow-x 算成 auto，内容略宽就横向可滚=被裁观感：禁横向 */
+          .modal .dialog .ebody{overflow-x:hidden!important}
+          /* 协议条/选项条/按钮行允许换行：真实类名 .segs(4485)/.opt(4490)、.bar(4577)、.acts */
+          .modal .dialog :is(.segs, .bar, .acts){flex-wrap:wrap!important;max-width:100%!important}
+          .modal .dialog .segs{overflow-x:visible!important}
+        }
+
+        /* (4) 浮层限宽：.pop(2861) 固定 width:320px，手机视口更窄时会超出屏幕 */
+        .pop{max-width:calc(100vw - 16px)!important}
+
+        /* (5) 原样保留：滚动条隐藏 + 隐藏 footer/页脚里指向 http(s) 的外链 */
         ::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}
         html,body{scrollbar-width:none!important;-ms-overflow-style:none!important}
         footer a[href^="http"],.footer a[href^="http"],

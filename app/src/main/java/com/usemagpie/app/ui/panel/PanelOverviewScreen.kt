@@ -24,10 +24,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
 import com.usemagpie.app.core.PanelApi
 import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.core.RequestStats
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(18.dp)
@@ -52,6 +57,8 @@ fun PanelOverviewScreen(nav: NavController) {
     var recent by remember { mutableStateOf<List<PanelApi.RecentReq>?>(null) }
     var active by remember { mutableStateOf<List<PanelApi.ActiveClient>?>(null) }
     val scope = rememberCoroutineScope()
+    // 页面生命周期：用于「可见才轮询」（见下方 LaunchedEffect）
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     suspend fun load() {
         loading = true
@@ -70,15 +77,26 @@ fun PanelOverviewScreen(nav: NavController) {
     }
 
     LaunchedEffect(Unit) {
-        load()
-        loadLocal()
-        // 页面停留时 30s 轻刷新一次（与看门狗同节奏，不额外加压）
-        while (true) {
-            kotlinx.coroutines.delay(30_000)
-            PanelApi.fetchState(nav.context).onSuccess { state = it }
-            runCatching { RequestStats(nav.context).read() }.getOrNull()?.let { today = it }
-            recent = PanelApi.recentRequests(nav.context)
-            active = PanelApi.activeClients(nav.context)
+        // 生命周期感知：只在页面处于 STARTED（前台可见）时轮询。
+        // 切后台时 repeatOnLifecycle 会取消这个块 → 停掉 30s 定时与文件读取，省电省流量；
+        // 回到前台会重新执行整段 = 立刻刷新一次（正确行为）。
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            load()
+            loadLocal()
+            // 页面可见时 30s 轻刷新一次（与看门狗同节奏，不额外加压）
+            while (isActive) {
+                delay(30_000)
+                // 只有数据真的变了才写 state，避免每次定时刷新都触发一次整页重组。
+                // （State/RecentReq/ActiveClient/Snapshot 都是 data class，可用等值比较）
+                PanelApi.fetchState(nav.context).onSuccess { fresh -> if (fresh != state) state = fresh }
+                runCatching { RequestStats(nav.context).read() }.getOrNull()?.let { t ->
+                    if (t != today) today = t
+                }
+                val r = PanelApi.recentRequests(nav.context)
+                if (r != recent) recent = r
+                val ac = PanelApi.activeClients(nav.context)
+                if (ac != active) active = ac
+            }
         }
     }
 
@@ -188,6 +206,30 @@ fun PanelOverviewScreen(nav: NavController) {
                     )
                 }
                 item(key = "recent") { RecentCard(recent) }
+                // 原生功能页入口：第一排是本次新增的三个数据页（额度/预测/对比），
+                // 第二排是已有的密钥/供应商与 WebView 完整面板。
+                item(key = "openData") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { nav.navigate("panelAccounts") },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("额度", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { nav.navigate("panelForecast") },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("预测", maxLines = 1) }
+                        OutlinedButton(
+                            onClick = { nav.navigate("compare") },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            shape = RoundedCornerShape(12.dp),
+                        ) { Text("对比", maxLines = 1) }
+                    }
+                }
                 item(key = "openWeb") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
@@ -263,11 +305,12 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
                     MiniCell("入", RequestStats.fmtTok(snap.inTok), Modifier.weight(1f))
                     MiniCell("出", RequestStats.fmtTok(snap.outTok), Modifier.weight(1f))
                 }
-                // 模型 TOP3：一眼看出今天的流量构成
+                // 模型 TOP3：一眼看出今天的流量构成（拼接字符串只在 snap 变化时重算）
                 val top = snap.topModels
                 if (top.isNotEmpty()) {
+                    val topText = remember(snap) { top.joinToString(" · ") { "${it.model} ${it.req}" } }
                     Text(
-                        top.joinToString(" · ") { "${it.model} ${it.req}" },
+                        topText,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -301,8 +344,9 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
 private fun RecentCard(list: List<PanelApi.RecentReq>?) {
     // 默认只露 4 条：最近请求是最长的卡，整屏被它占满就没法看别的了。
     var expanded by remember { mutableStateOf(false) }
-    val all = list.orEmpty()
-    val shown = if (expanded) all else all.take(4)
+    val all = remember(list) { list.orEmpty() }
+    // 展开/折叠切片只在 list 或 expanded 变化时重算，避免无关重组重复切列表
+    val shown = remember(all, expanded) { if (expanded) all else all.take(4) }
     MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             when {

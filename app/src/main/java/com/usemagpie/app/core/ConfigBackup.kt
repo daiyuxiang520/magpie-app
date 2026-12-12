@@ -37,9 +37,8 @@ import javax.crypto.spec.SecretKeySpec
  *    provider 上其它未知字段原样保留，避免把 magpie 将来新增的配置洗掉。
  *  - provider 按 id **合并**：备份里有的 id 覆盖字段，本机独有的 provider 不删；
  *    caller key 按 secret 去重后追加（复用 [GatewayKeys.add]，它自带的去重/落盘逻辑）。
- *  - 面板 key（webKey）没有 [Settings] 的 setter（它由 App 生成），导入时直接写同一个
- *    SharedPreferences 文件；同一进程里 Settings 的 StateFlow 已是旧值，所以**要重启 App 生效**。
- *    面板 key 只在网关进程启动时通过 MAGPIE_WEB_KEY 注入，重启网关不会重读。
+ *  - 面板 key（webKey）导入走 [Settings.setWebKey]：同步写盘并更新内存 StateFlow，磁盘与内存
+ *    一致；面板 key 在网关进程启动时通过 MAGPIE_WEB_KEY 注入，导入后重启网关即用新 key。
  */
 object ConfigBackup {
 
@@ -510,14 +509,8 @@ object ConfigBackup {
         }
     }
 
-    /** 直接写 SharedPreferences；返回是否真的改了值。 */
-    private fun restoreWebKey(ctx: Context, key: String): Boolean {
-        val v = key.trim()
-        if (v.isBlank()) return false
-        val sp = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        if (sp.getString(PREF_KEY_WEB, null) == v) return false
-        return sp.edit().putString(PREF_KEY_WEB, v).commit()
-    }
+    /** 走 [Settings.setWebKey]：同步落盘 + 更新内存 StateFlow；返回是否真的改了值（修复导入备份后冷启动 URL 变）。 */
+    private fun restoreWebKey(ctx: Context, key: String): Boolean = Settings.get(ctx).setWebKey(key)
 
     private fun versionName(ctx: Context): String = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""

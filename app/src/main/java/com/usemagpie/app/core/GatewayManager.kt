@@ -14,8 +14,10 @@ import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URL
 import java.util.TimeZone
 
 /**
@@ -246,6 +248,48 @@ class GatewayManager private constructor(private val app: Context) {
             true
         } catch (_: Exception) { false }
     }
+
+    /**
+     * 端口有人监听，但监听者是否认我们保存的面板 key？
+     *
+     * 背景：magpie 自己不持久化 web key —— 不给 MAGPIE_WEB_KEY 时每次启动都生成新 key。
+     * 若 3430 被「外部/第二份没带 env 的 magpie」占着（如 Termux:Boot 自启、残留进程），
+     * 端口探测会误判为健康，而那台 magpie 每开机换新 key，用户手里的旧 URL 全部 401。
+     *
+     * 判定：GET /?k=<当前 webKey>，不跟随重定向。带正确 key 时服务端回 303（登录并下发 cookie），
+     * 外部实例/钥匙不对会回 401。返回 true = 监听者认我们的 key（健康）；
+     * false = 端口通但 key 不被认可（可疑外来实例），调用方据此告警而不是盲目信任。
+     *
+     * 只读探测，不改变任何会话/配置；任何异常按「不认可」处理（保守）。
+     */
+    fun panelAcceptsOurKey(timeoutMs: Int = 1200): Boolean {
+        val s = settings.state.value
+        if (s.webKey.isBlank()) return false
+        val conn = try {
+            (URL("http://127.0.0.1:${s.panelPort}/?k=${s.webKey}").openConnection() as HttpURLConnection).apply {
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = false
+                requestMethod = "GET"
+            }
+        } catch (_: Exception) { return false }
+        return try {
+            val code = conn.responseCode
+            // 303/302 = 带 key 登录成功；200 也可能是已登录页；401 = key 不被认可
+            code != HttpURLConnection.HTTP_UNAUTHORIZED
+        } catch (_: Exception) {
+            false
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * 端口在线但认不出我们的 key —— 基本可断定是外部实例占用。
+     * 只在「我们自己的子进程不在」时才有意义（自己占端口时 [panelAcceptsOurKey] 必为 true）。
+     */
+    fun isForeignPanelOnPort(timeoutMs: Int = 1200): Boolean =
+        !isProcessAlive() && probePanel(timeoutMs) && !panelAcceptsOurKey(timeoutMs)
 
     fun probeGateway(timeoutMs: Int = 1200): Boolean {
         val port = settings.state.value.gatewayPort

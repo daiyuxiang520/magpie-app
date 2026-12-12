@@ -2,10 +2,13 @@ package com.usemagpie.app.core
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.usemagpie.app.MainActivity
 import java.time.LocalDate
 
 /**
@@ -58,11 +61,25 @@ class LimitWatcher(private val ctx: Context) {
                 LogBus.emit("[app] 限额提醒：通知权限未开启，提醒不可见")
                 return
             }
+            // 点通知落到「完整面板」页：MainActivity 会消费 EXTRA_PAGE=panel
+            val contentIntent = Intent(ctx, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_PAGE, MainActivity.PAGE_PANEL)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            val contentPi = PendingIntent.getActivity(
+                ctx,
+                LIMIT_NOTIF_ID,
+                contentIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
             val note = NotificationCompat.Builder(ctx, CHANNEL_ID)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentIntent(contentPi)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(true)

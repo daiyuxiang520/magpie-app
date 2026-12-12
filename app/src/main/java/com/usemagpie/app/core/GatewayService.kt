@@ -87,6 +87,8 @@ class GatewayService : Service() {
     private var flushScheduled = false
     private var notifBlockedLogged = false
     private var lastWakeRenewAt = 0L
+    /** 上次「外来 magpie 占端口」告警时刻（elapsedRealtime），10 分钟去抖防刷屏。 */
+    private var lastForeignWarnAt = 0L
 
     // ---- 自愈退避状态（都在主线程读写）----
     /** 连续启动失败次数；0 = 当前无连续失败。 */
@@ -286,6 +288,18 @@ class GatewayService : Service() {
                 val snap = runCatching { stats.read() }.getOrNull()
                 // 限额提醒：复用同一份今日快照，IO 线程同步检查（默认阈值 0 时是空操作）
                 runCatching { limitWatcher.check(snap) }
+                // 额度预警：自带 10 分钟节流 + 只读缓存（asked=false），不额外加压；失败静默
+                runCatching { QuotaWatcher.get(this@GatewayService).check() }
+                // 外来实例检测：端口有人监听、但不是我们的子进程、且不认本机面板 key
+                // （典型：Termux:Boot 等自启的 magpie 每次开机生成新 key）→ 10 分钟告警一次。
+                // 只记日志不重启：抢不到端口，重启也无用；关键是让用户知道根因。
+                if (!gm.isProcessAlive() && gm.probePanel(PROBE_MS) && !gm.panelAcceptsOurKey(PROBE_MS)) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastForeignWarnAt > FOREIGN_WARN_GAP_MS) {
+                        lastForeignWarnAt = now
+                        LogBus.emit("[app] 面板端口被外部 magpie 占用且不认本机 key：旧 URL 每次开机会失效。关闭 Termux:Boot 等自启 magpie，或在设置里重置面板 key")
+                    }
+                }
                 handler.post { applyState(st, panel || gw, snap) }
             } catch (e: Exception) {
                 // 采样失败不能静默：通知栏会一直停在旧数据，没有这条日志就无从判断。
@@ -681,6 +695,9 @@ class GatewayService : Service() {
 
         /** 省电档：有活动时续期的最小间隔（tick 30s，续期不必每轮都做）。 */
         private const val WAKE_RENEW_MS = 2 * 60_000L
+
+        /** 外来 magpie 占端口告警的最小间隔，防止每 30s 刷一条日志。 */
+        private const val FOREIGN_WARN_GAP_MS = 10 * 60_000L
 
         private const val PI_OPEN = 0
         private const val PI_STOP = 1

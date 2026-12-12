@@ -68,6 +68,10 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
                 title = { Text("用量") },
                 navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
+                    // 同一模型走不同上游的延迟/成功率对比：入口放在用量页，数据同源 usage.jsonl
+                    TextButton(onClick = { nav.navigate("compare") }) {
+                        Text("对比", style = MaterialTheme.typography.labelLarge)
+                    }
                     IconButton(onClick = { exportLauncher.launch(vm.csvFileName()) }) {
                         Icon(Icons.Default.FileDownload, "导出 CSV")
                     }
