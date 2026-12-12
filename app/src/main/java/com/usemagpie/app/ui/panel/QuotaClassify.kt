@@ -161,7 +161,9 @@ internal fun errorKey(error: String): String {
     val trimmed = error.trim().lowercase(Locale.ROOT)
     // 把 "(10s so far)"、"(30s so far)" 之类统一成 "(ns so far)"
     return Regex("\\(\\d+\\s*s\\s+so far\\)").replace(trimmed, "(ns so far)")
-        .replace(Regex("\\d+\\s*(ms|s|min|seconds?)\\b"), "n$1")
+        // 时长一律折成同一个记号：原来保留了单位，导致 "1200ms" 与 "30s"
+        // 归并不到一起 —— 同类超时会被拆成两张卡。这里连单位一起去掉。
+        .replace(Regex("\\d+\\s*(?:ms|s|min|minutes?|seconds?)\\b"), "n")
 }
 
 /** 当前 APK 是否带 Bun 插件运行时（轻量包为 false）。 */

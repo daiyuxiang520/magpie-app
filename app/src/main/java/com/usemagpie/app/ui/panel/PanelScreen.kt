@@ -502,9 +502,21 @@ private fun injectNativeCss(view: WebView) {
         @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pop-bg:#26262b!important}}
         :root[data-theme="dark"]{--pop-bg:#26262b!important}
 
-        /* (2) 性能：仍关掉全部 backdrop-filter（原规则保留）。只去掉模糊，不改布局；
-           半透明底已在 (1) 改纯色，所以不会再出现白块露底。 */
-        *{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+        /* (2) 性能：关掉全部 backdrop-filter（只去模糊，不改布局；半透明底已在 (1) 改纯色）。
+           早期这里用的是通配符 `*`，但那等于让浏览器在**每次 DOM 变动时对全部元素重算样式** ——
+           面板是个 1.3MB JS 的大 SPA，列表/弹层频繁重绘，这条规则本身就是一部分卡顿来源。
+           下面按 app.css 里**实际出现 backdrop-filter 的位置**逐一列举（已核对上游 12 处）：
+             .modal(5417) .pop(2499/2866) .view-ends(2848) .set-hint(5192)
+             .action-confirm::backdrop(5406) #nav(430) #addSheet>.row-head::before(4264)
+             #view-settings .set-head::before(4895)
+           漏写任何一个，那个元素就会重新带一次 16~24px 模糊（正是之前「卡+闪」的头号原因），
+           所以宁可多列几个选择器。 */
+        .modal,.pop,.view-ends,.set-hint,
+        .action-confirm::backdrop,
+        #nav,.top #nav,
+        #addSheet > .row-head::before,
+        #view-settings .set-head::before,
+        .profiles.open{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
 
         /* (3) 窄屏弹层自适应：手机宽度或触屏指针。上游 body.web 的移动端规则在本 WebView 不生效，这里补齐。 */
         @media (max-width:820px), (pointer:coarse){

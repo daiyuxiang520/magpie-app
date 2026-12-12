@@ -126,7 +126,8 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     /** 重置面板 key 后必须重启网关，否则运行中的 magpie 仍认旧 key，面板会拒绝登录。 */
     fun regenWeb(): String {
         val k = settings.regenerateWebKey()
-        GatewayManager.get(getApplication()).restart()
+        // 重启丢后台：restart() 里有 600ms 端口释放等待，不能占主线程
+        GatewayManager.get(getApplication()).restartAsync()
         return k
     }
     fun panelUrl(): String = settings.panelUrl

@@ -74,6 +74,11 @@ android {
         compose = true
         buildConfig = true
     }
+    testOptions {
+        // android.util.Log 之类在 JVM 单测里是 stub，会抛 "not mocked"；返回默认值即可。
+        unitTests.isReturnDefaultValues = true
+    }
+
     packaging {
         jniLibs {
             // true：native 库以压缩形式存放在 APK 里（80MB 级），安装时解压到 lib 目录。
@@ -127,4 +132,7 @@ dependencies {
     implementation(libs.androidx.webkit)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+
+    // 纯函数单测（JVM）。不引 Robolectric：只测不依赖 Android framework 的逻辑。
+    testImplementation("junit:junit:4.13.2")
 }

@@ -18,13 +18,17 @@ class App : Application() {
         // 预初始化设置（触发 key 生成）
         Settings.get(this)
         if (Settings.get(this).state.value.autoStart) {
-            // Android 12+ 后台启动前台服务可能被拒，兜底交给闹钟与 JobScheduler。
-            // 这里必须记日志：静默吞掉过一次，表现就是「开机后网关没起来但没有任何线索」。
-            try {
-                GatewayService.start(this)
-            } catch (e: Exception) {
-                LogBus.emit("[app] 开机自启失败（前台服务被拒，交给兜底）: ${e.javaClass.simpleName}: ${e.message}")
-            }
+            // 网关启动里要 ProcessBuilder.start() fork 那个近 100MB 的二进制，是同步的重活；
+            // 放在 onCreate 主线程上会直接拖慢冷启动首帧。这里丢到低优先级的后台线程，
+            // 界面先出来，网关随后拉起（首页轮询会发现它已在跑）。
+            Thread({
+                try {
+                    GatewayService.start(this)
+                } catch (e: Exception) {
+                    // 静默吞掉过一次，表现就是「开机后网关没起来但没有任何线索」，必须留痕。
+                    LogBus.emit("[app] 开机自启失败（前台服务被拒，交给兜底）: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }, "magpie-autostart").apply { priority = Thread.MIN_PRIORITY }.start()
             try {
                 AlarmScheduler.schedule(this)
             } catch (e: Exception) {

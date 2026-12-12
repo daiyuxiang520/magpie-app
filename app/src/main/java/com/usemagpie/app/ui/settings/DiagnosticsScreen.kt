@@ -422,15 +422,47 @@ private fun formatSize(n: Long): String =
 private fun fileStamp(): String = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
 /** 拼一份可读的 txt：每份记录前面加文件名分隔行。 */
+
+/**
+ * 导出前的凭据脱敏。
+ *
+ * 崩溃栈里经常带着真实凭据：面板 URL 的 `?k=`、`Authorization: Bearer ...`、
+ * `sk-` 开头的 key、`token=xxx` 这类查询参数。以前只写了一行「可能含敏感信息」的提醒，
+ * 等于把风险丢给用户；这里做实际替换。
+ *
+ * 原则：**保留键名、只抹值**，这样排查时还能看出「是哪一类凭据出问题」。
+ */
+private fun redact(raw: String): String {
+    var t = raw
+    // OpenAI 风格密钥：sk-xxxx / sk-proj-xxxx
+    t = t.replace(Regex("""sk-[A-Za-z0-9_-]{8,}"""), "sk-***")
+    // Bearer / Basic 认证头
+    t = t.replace(Regex("""(?i)(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"""), "$1 ***")
+    // key=value / key: value 形式的常见凭据（键名保留）
+    t = t.replace(
+        Regex("""(?i)(token|api[_-]?key|apikey|secret|password|passwd|authorization|cookie|magpie_web[_a-z]*|access[_-]?token|refresh[_-]?token)(\s*[=:]\s*|\s+)([^\s"'&,;]{6,})"""),
+        "$1$2***"
+    )
+    // 面板地址里的 web key：?k=xxx / &k=xxx
+    t = t.replace(Regex("""([?&]k=)[^&\s"']+"""), "$1***")
+    // 邮箱（崩溃里常有账号标识）
+    t = t.replace(Regex("""([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]+\.[A-Za-z]{2,})""")) { m ->
+        val name = m.groupValues[1]
+        val masked = if (name.length <= 2) "*".repeat(name.length) else name.first() + "***" + name.last()
+        "$masked@${m.groupValues[2]}"
+    }
+    return t
+}
+
 private fun exportAll(ctx: Context, uri: Uri, reports: List<CrashCatcher.Report>): String =
     try {
         val sb = StringBuilder()
         sb.append("# Magpie 崩溃记录\n")
         sb.append("导出时间：").append(formatTime(Date())).append('\n')
-        sb.append("共 ").append(reports.size).append(" 份 · 可能包含敏感信息（token/URL 等），分享或导出前请检查\n\n")
+        sb.append("共 ").append(reports.size).append(" 份 · 已自动脱敏常见凭据，但仍请自行检查后再外发\n\n")
         for (r in reports) {
             sb.append("===== ").append(r.name).append(" =====\n")
-            sb.append(CrashCatcher.readReport(ctx, r.name) ?: "(读取失败，文件可能已被清理)")
+            sb.append(redact(CrashCatcher.readReport(ctx, r.name) ?: "(读取失败，文件可能已被清理)"))
             sb.append("\n\n")
         }
         val out = ctx.contentResolver.openOutputStream(uri)

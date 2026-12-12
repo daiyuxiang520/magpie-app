@@ -262,8 +262,29 @@ class GatewayManager private constructor(private val app: Context) {
         _status.value = _status.value.copy(running = false, pid = -1)
     }
 
+    /**
+     * 重启网关。**会阻塞调用线程**（stop 后要等端口释放 600ms），只允许在 IO 线程调用；
+     * 主线程/UI 侧一律用 [restartAsync]。
+     */
     @Synchronized
     fun restart(): Boolean { stop(); Thread.sleep(600); return start() }
+
+    /**
+     * 非阻塞重启：把「停 + 等端口释放 + 起」整段丢到 IO 线程。
+     *
+     * 之前 PanelScreen 在组合体/AndroidView factory（主线程）里直接调 [restart]，
+     * key 变更时就是主线程活睡 600ms，轻则掉帧重则 ANR。
+     */
+    fun restartAsync() {
+        if (restarting.compareAndSet(false, true)) {
+            scope.launch {
+                try { runCatching { restart() } } finally { restarting.set(false) }
+            }
+        }
+    }
+
+    /** 是否有一次异步重启在路上（避免连点「重启」堆一串）。 */
+    private val restarting = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun isProcessAlive(): Boolean = process?.isAlive == true
 
@@ -275,7 +296,9 @@ class GatewayManager private constructor(private val app: Context) {
     fun ensureWebKeyApplied(): Boolean {
         if (!webKeyChanged()) return false
         LogBus.emit("[app] 面板 key 已变更，重启网关使其生效")
-        restart()
+        // 不在调用线程上等：本方法会在主线程（面板组合体 / factory）被调用，
+        // 只要「确实变了」这件事同步告诉调用方即可，重启本身丢后台。
+        restartAsync()
         return true
     }
 
