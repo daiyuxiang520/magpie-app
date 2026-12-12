@@ -190,8 +190,13 @@ fun PanelAccountsScreen(nav: NavController) {
                         noEndpoint -> EmptyState("当前 magpie 版本没有额度接口", "这个版本的 magpie 还没有 /api/usage/quotas 接口，升级后再来看。")
                         list.isEmpty() -> EmptyState("没有可显示的账号额度", "额度来自各供应商账号，需在面板里接入账号后才有。")
                         else -> {
-                            // 渲染项：单账号 / 若干「同文案读取失败」聚合卡
-                            data class Row(val quota: QuotaApi.Quota? = null, val errorText: String = "", val names: List<String> = emptyList())
+                            // 渲染项：一个 provider 的若干 key（合并成一张卡）/ 若干「同文案读取失败」聚合卡
+                            data class Row(
+                                /** 同一 provider 下的若干 key；>=2 时合并成一张「账号卡」。 */
+                                val keys: List<QuotaApi.Quota> = emptyList(),
+                                val errorText: String = "",
+                                val names: List<String> = emptyList(),
+                            )
                             val rows = remember(list, filter, alertPct) {
                                 val base = when (filter) {
                                     1 -> list.filter {
@@ -210,6 +215,7 @@ fun PanelAccountsScreen(nav: NavController) {
                                 )
                                 val out = ArrayList<Row>()
                                 val seenErrors = LinkedHashMap<String, Row>() // 同文案错误 → 聚合行
+                                val byProvider = LinkedHashMap<String, Int>() // provider → out 下标
                                 sorted.forEach { q ->
                                     if (needsGroupCard(q)) {
                                         val key = errorKey(q.error)
@@ -227,7 +233,16 @@ fun PanelAccountsScreen(nav: NavController) {
                                             out.add(row)
                                         }
                                     } else {
-                                        out.add(Row(quota = q))
+                                        // 同一 provider 的多个 key 合并成一张卡：
+                                        // 4 个「免费」原本 4 张重复卡片（余额还是同一个账号的），现在一张。
+                                        val idx = byProvider[q.provider]
+                                        if (idx == null) {
+                                            byProvider[q.provider] = out.size
+                                            out.add(Row(keys = listOf(q)))
+                                        } else {
+                                            val r = out[idx]
+                                            out[idx] = r.copy(keys = r.keys + q)
+                                        }
                                     }
                                 }
                                 out
@@ -247,10 +262,13 @@ fun PanelAccountsScreen(nav: NavController) {
                                 ) {
                                     items(rows.size) { i ->
                                         val row = rows[i]
-                                        if (row.quota != null) {
-                                            AccountCard(row.quota, now, alertPct, trends[trendKey(row.quota)].orEmpty())
-                                        } else {
-                                            ErrorGroupCard(row.errorText, row.names, errorLabel(row.errorText))
+                                        when {
+                                            row.keys.size == 1 -> AccountCard(
+                                                row.keys[0], now, alertPct,
+                                                trends[trendKey(row.keys[0])].orEmpty(),
+                                            )
+                                            row.keys.size > 1 -> ProviderCard(row.keys, now, alertPct, trends)
+                                            else -> ErrorGroupCard(row.errorText, row.names, errorLabel(row.errorText))
                                         }
                                     }
                                     item(key = "footer") {
@@ -462,27 +480,7 @@ private fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int, trend: L
                     // ── 每个窗口一行 ──
                     q.windows.forEach { w -> WindowRow(w, now, alertPct) }
                     // ── 余额 ──
-                    if (q.balance.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("余额 ${q.balance}", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (q.balanceSplit.isNotEmpty()) {
-                        q.balanceSplit.forEach { part ->
-                            val label = part.label.trim()
-                            val text = part.text.trim().ifBlank {
-                                part.percent?.let { pct(it) } ?: ""
-                            }
-                            val line = listOf(label, text).filter { it.isNotBlank() }.joinToString(" ")
-                            if (line.isNotBlank()) {
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    line,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                    BalanceLines(q)
                     // ── 近 7 天剩余趋势（有历史才画）──
                     TrendLine(trend)
                 }
@@ -930,6 +928,143 @@ private fun buildQuotaCsv(list: List<QuotaApi.Quota>): Pair<String, Int> {
         }
     }
     return sb.toString() to rows
+}
+
+
+/**
+ * 余额展示（含 sharedBalance 去重）。
+ *
+ * 上游 `/api/usage/quotas` 里，同一个账号下多个 key 会各自带一份 balance，并用
+ * `sharedBalance` 标明「这份余额其实是账号的，已经记在另一个 key 上」。原来忽略它，
+ * 4 个免费 key 就各画一次 $6.00，看起来像 4 个账号都有 6 美元 —— 金额是重的。
+ */
+@Composable
+private fun BalanceLines(q: QuotaApi.Quota, muted: Boolean = false) {
+    if (q.balance.isNotBlank()) {
+        Spacer(Modifier.height(6.dp))
+        val shared = q.sharedBalance.isNotBlank()
+        Text(
+            if (shared) "余额 ${q.balance}（账号共用，不重复计）" else "余额 ${q.balance}",
+            style = if (shared || muted) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+            color = if (shared || muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+    if (q.balanceSplit.isNotEmpty()) {
+        q.balanceSplit.forEach { part ->
+            val label = part.label.trim()
+            val text = part.text.trim().ifBlank { part.percent?.let { pct(it) } ?: "" }
+            val line = listOf(label, text).filter { it.isNotBlank() }.joinToString(" ")
+            if (line.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    line,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 同一 provider 下多个 key 合并成的一张「账号卡」。
+ *
+ * 用户反馈：4 个「免费」原本 4 张卡、每张都写「余额 $6.00」，既重复也让人误以为有 4 份钱。
+ * 现在一张卡：头部写 provider + 「N 个 key」，余额**相同只写一次**（标账号共用），
+ * 不同才逐个 key 单独写（例如两个「我爱破解」$80 / $75）。
+ */
+@Composable
+private fun ProviderCard(
+    keys: List<QuotaApi.Quota>,
+    now: Instant,
+    alertPct: Int,
+    trends: Map<String, List<Pair<String, Double>>>,
+) {
+    val worst = when {
+        keys.any { accountSignal(it, alertPct) == Signal.BAD } -> Signal.BAD
+        keys.any { accountSignal(it, alertPct) == Signal.WARN } -> Signal.WARN
+        else -> Signal.OK
+    }
+    val provider = keys.first().provider.ifBlank { keys.first().name }
+    val balances = keys.map { it.balance }.filter { it.isNotBlank() }
+    val sameBalance = balances.isNotEmpty() && balances.distinct().size == 1
+    // 余额相同 → 是同一账号的钱，只在头部写一次；不同 → 每个 key 各写各的
+    val accountBalance = if (sameBalance) balances.first() else ""
+
+    MagpieCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        provider.trim().take(1).uppercase().ifBlank { "?" },
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        provider.ifBlank { "未知账号" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        if (accountBalance.isNotBlank()) "${keys.size} 个 key · 账号余额 $accountBalance"
+                        else "${keys.size} 个 key",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                StatusBadge(worst, isError = false, transient = false)
+            }
+
+            keys.forEachIndexed { i, q ->
+                if (i > 0) {
+                    HorizontalDivider(
+                        Modifier.padding(top = 8.dp, bottom = 2.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }
+                val who = q.alias.ifBlank { q.user }
+                if (who.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        maskAccount(who),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (q.error.isNotBlank()) {
+                    // 同一 provider 下混着「加载中」的 key（如 WorkBuddy 的 bun 未就绪）：
+                    // 中性灰一行说明，不标红、不丢信息
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        q.error.trim(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    q.windows.forEach { w -> WindowRow(w, now, alertPct) }
+                    // 余额相同已在头部统一写过，这里不再重复
+                    if (!sameBalance) BalanceLines(q)
+                    TrendLine(trends[trendKey(q)].orEmpty())
+                }
+            }
+        }
+    }
 }
 
 /** 当前 APK 是否带 Bun 插件运行时（轻量包为 false）。 */
