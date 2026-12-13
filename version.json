@@ -1,11 +1,11 @@
 {
-  "versionCode": 37,
+  "versionCode": 38,
   "versionName": "0.1.6184",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6184/magpie-app-0.1.6184.apk",
-  "sha256": "7dbe4ee9f62b5520e38dc8e3725e740fc66ba796d00c28e1c984e0f1290f7239",
-  "size": 90357900,
-  "changelog": "内置网关升级到 magpie 0.1.6184（上游最新）；合并社区 PR #1（主线程探测移出、Job 周期重置修复、通知栏今日用量、快捷磁贴、配置备份）；新增「省电优先」开关，默认关闭以保证随时响应。",
-  "publishedAt": "2026-12-11T07:00:00Z",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6184.38/magpie-app-0.1.6184.apk",
+  "sha256": "9a0c8d6b796d66ee8ab49ee0908dbb83d236742c3dd7c977e541e0a10e9605bf",
+  "size": 90359028,
+  "changelog": "修复后台保活失效：1×1 透明悬浮窗改回常驻。此前「仅息屏挂载」时，屏幕亮着但 App 在后台仍会被系统判为 cached 并冻结，导致切到其他 App 一段时间后网关不再响应。",
+  "publishedAt": "2026-12-13T16:30:00Z",
   "minSdk": 24,
   "force": false
 }
