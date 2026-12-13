@@ -109,9 +109,10 @@ class GatewayService : Service() {
             } else {
                 gm.refreshUptime()
             }
-            // 屏幕亮着时用户大概率在用手机，进程不会被冻结 → 收起悬浮窗；
-            // 锁屏/息屏才挂，降低常驻 window 成本。
-            if (screenOn()) removeOverlay() else installOverlay()
+            // 常驻悬浮窗必须一直在：Android 会把「屏幕亮着但 App 在后台」的进程判定为
+            // cached 并冻结，只有可见 window 才能把它抬到 perceptible。
+            // （PR #1 曾改成「仅息屏挂载」，导致切到别的 App 一段时间后网关被冻结。）
+            installOverlay()
             requestRefresh()
             handler.postDelayed(this, WATCHDOG_MS)
         }
@@ -168,7 +169,7 @@ class GatewayService : Service() {
 
         userStopped = false
         syncWake(active = true)
-        if (!screenOn()) installOverlay()
+        installOverlay()
         val ok = gm.start()
         if (ok) {
             startedAtMs = System.currentTimeMillis()
