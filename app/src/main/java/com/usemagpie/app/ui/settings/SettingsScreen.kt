@@ -396,8 +396,9 @@ private fun GatewayKeySection(
                 color = if (r.ok) MagpieStatus.success else MaterialTheme.colorScheme.error,
             )
         }
+        val lanIp = remember { com.usemagpie.app.core.GatewayKeys.localIPv4() }
         Text(
-            "http://${com.usemagpie.app.core.GatewayKeys.localIPv4() ?: "<手机IP>"}:$gatewayPort/v1",
+            "http://${lanIp ?: "<手机IP>"}:$gatewayPort/v1",
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

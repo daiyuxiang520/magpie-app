@@ -50,9 +50,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        maybeAskNotif()
         consumePage(intent) // 冷启动：通知点进来直接落到目标页
         setContent { AppRoot(navAsk) }
+        // 权限弹窗等首帧之后再弹，别挡冷启动
+        window.decorView.post { maybeAskNotif() }
     }
 
     /** App 已在前台/后台时点通知不会重建 Activity，只能走这里。 */
