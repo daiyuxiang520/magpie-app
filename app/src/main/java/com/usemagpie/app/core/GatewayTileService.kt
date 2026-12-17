@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -129,9 +131,24 @@ class GatewayTileService : TileService() {
         if (svcOk) return true
 
         // 最后一档：直接把子进程拉起来（没有前台服务护着，可能被系统回收，但至少能用；
-        // 闹钟与 JobScheduler 会在一轮内补上前台服务）
-        LogBus.emit("[app] 磁贴：前台服务起不来，直接拉起网关子进程")
-        return runCatching { GatewayManager.get(this).start() }.getOrDefault(false)
+        // 闹钟与 JobScheduler 会在一轮内补上前台服务）。
+        // ⚠️ 这里会 fork ~100MB 的网关二进制（ProcessBuilder.start），绝不能跑在磁贴点击的
+        // 主线程上，否则一次点击就可能卡住甚至 ANR。丢到低优先级后台线程，结果回主线程处理。
+        LogBus.emit("[app] 磁贴：前台服务起不来，后台线程直接拉起网关子进程")
+        val app = applicationContext
+        Thread({
+            val ok = runCatching { GatewayManager.get(app).start() }.getOrDefault(false)
+            if (!ok) {
+                LogBus.emit("[app] 磁贴：后台直接拉起网关失败")
+                Handler(Looper.getMainLooper()).post {
+                    startRequestedAt = 0L
+                    toast(getString(R.string.tile_toast_start_failed))
+                    runCatching { updateTile() }
+                }
+            }
+        }, "magpie-tile-start").apply { priority = Thread.MIN_PRIORITY }.start()
+        // 已经发起「最后一档」尝试：返回 true，失败结果由上面的主线程回调呈现。
+        return true
     }
 
     /**

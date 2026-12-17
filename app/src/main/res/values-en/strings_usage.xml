@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Common actions -->
+    <string name="usage_common_back">Back</string>
+    <string name="usage_common_refresh">Refresh</string>
+    <string name="usage_common_retry">Retry</string>
+    <string name="usage_common_cancel">Cancel</string>
+    <string name="usage_common_copy">Copy</string>
+    <string name="usage_common_close">Close</string>
+    <string name="usage_common_delete">Delete</string>
+    <string name="usage_common_add">Add</string>
+
+    <!-- Usage screen -->
+    <string name="usage_usage_title">Usage</string>
+    <string name="usage_action_compare">Compare</string>
+    <string name="usage_export_csv">Export CSV</string>
+    <string name="usage_loading_stats">Calculating…</string>
+    <string name="usage_section_by_model">By model</string>
+    <string name="usage_section_top_n">Top %1$d</string>
+    <string name="usage_bar_in_out">In %1$s · Out %2$s</string>
+    <string name="usage_section_by_provider">By provider</string>
+    <string name="usage_ok_fail">OK %1$d · Failed %2$d</string>
+    <string name="usage_range_today">Today</string>
+    <string name="usage_range_7d">7 days</string>
+    <string name="usage_range_30d">30 days</string>
+    <string name="usage_empty_recent">No requests in the last %1$d days</string>
+    <string name="usage_empty_hint">Send a request from your agent and stats appear here by day and by model</string>
+    <string name="usage_metric_requests">Requests</string>
+    <string name="usage_metric_input">Input</string>
+    <string name="usage_metric_output">Output</string>
+    <string name="usage_daily_requests">Daily requests</string>
+    <string name="usage_peak">Peak %1$d</string>
+
+    <!-- Compare screen -->
+    <string name="usage_compare_title">Model compare</string>
+    <string name="usage_compare_subtitle">Same model across upstreams · from usage.jsonl</string>
+    <string name="usage_compare_loading">Calculating model comparison…</string>
+    <string name="usage_compare_refresh_failed">Refresh failed: %1$s (showing previous results)</string>
+    <string name="usage_compare_range_7d">Last 7 days</string>
+    <string name="usage_compare_range_30d">Last 30 days</string>
+    <string name="usage_compare_sort_latency">Latency ↑</string>
+    <string name="usage_compare_sort_okrate">Success ↓</string>
+    <string name="usage_compare_sort_req">Requests ↓</string>
+    <string name="usage_compare_header_provider">Provider</string>
+    <string name="usage_compare_header_req">Req</string>
+    <string name="usage_compare_header_okrate">Success</string>
+    <string name="usage_compare_header_avg">Avg</string>
+    <string name="usage_compare_footer">Note: compares the same model across upstreams; data comes from the local usage.jsonl and only covers requests through this gateway. P95 is estimated from latency samples within the last %1$d days (approximated from the first 20k rows for very large datasets).</string>
+    <string name="usage_compare_empty_recent">No comparable model data in the last %1$d days</string>
+    <string name="usage_compare_empty_hint">Send requests from your agent and this page shows request counts, success rate and latency by model × upstream</string>
+    <string name="usage_compare_error">Failed to read comparison data</string>
+
+    <!-- Failures screen -->
+    <string name="usage_failures_title">Failures</string>
+    <string name="usage_failures_loading">Loading…</string>
+    <string name="usage_failures_count_capped">Latest %1$d failed requests (newest first)</string>
+    <string name="usage_failures_count_all">%1$d failed requests in total (newest first)</string>
+    <string name="usage_failures_no_response">No response</string>
+    <string name="usage_failures_empty_title">No recent failures</string>
+    <string name="usage_failures_empty_hint">Non-2xx requests show up here so you can check upstream status codes</string>
+
+    <!-- Providers screen -->
+    <string name="usage_providers_title">Providers</string>
+    <string name="usage_providers_empty_title">No providers yet</string>
+    <string name="usage_providers_empty_hint">Tap + at the bottom right to add an upstream API key</string>
+    <string name="usage_providers_logged_in">Signed in · %1$d accounts</string>
+    <string name="usage_providers_key">key %1$s</string>
+    <string name="usage_providers_not_logged_in">Not signed in</string>
+    <string name="usage_providers_delete_title">Delete provider</string>
+    <string name="usage_providers_delete_confirm">Delete %1$s (%2$s)?</string>
+    <string name="usage_providers_add_title">Add provider</string>
+    <string name="usage_providers_vendor">Vendor</string>
+    <string name="usage_providers_key_stdin">The key is passed to magpie via stdin and never written to command history.</string>
+
+    <!-- Log screen -->
+    <string name="usage_log_title">Log</string>
+    <string name="usage_log_export_filtered">Export filtered</string>
+    <string name="usage_log_export">Export log</string>
+    <string name="usage_log_clear">Clear</string>
+    <string name="usage_log_search_placeholder">Search logs…</string>
+    <string name="usage_log_clear_search">Clear search</string>
+    <string name="usage_log_filter_all">All</string>
+    <string name="usage_log_filter_error">Error</string>
+    <string name="usage_log_filter_warn">Warn</string>
+    <string name="usage_log_line_count">%1$d lines</string>
+    <string name="usage_log_paused">Paused · %1$d new lines (follows bottom after resuming)</string>
+    <string name="usage_log_following">Live · %1$d lines</string>
+    <string name="usage_log_resume">Resume</string>
+    <string name="usage_log_pause">Pause</string>
+    <string name="usage_log_empty_filtered">No matching logs</string>
+    <string name="usage_log_empty">No logs yet</string>
+    <string name="usage_log_empty_filtered_hint">Try another keyword or level</string>
+    <string name="usage_log_empty_hint">Start the gateway and its output will stream here in real time</string>
+    <string name="usage_log_back_to_bottom">Back to bottom</string>
+
+    <!-- Crash diagnostics -->
+    <string name="usage_diag_title">Crash diagnostics</string>
+    <string name="usage_diag_subtitle">%1$d reports · stored only in app-private storage</string>
+    <string name="usage_diag_loading">Reading crash reports…</string>
+    <string name="usage_diag_export_all">Export all</string>
+    <string name="usage_diag_clear">Clear reports</string>
+    <string name="usage_diag_share">Share</string>
+    <string name="usage_diag_clear_title">Clear crash reports?</string>
+    <string name="usage_diag_clear_msg">This deletes %1$d reports (including the last crash and all backups). It cannot be undone.</string>
+    <string name="usage_diag_clear_confirm">Clear</string>
+    <string name="usage_diag_empty_title">No crash reports</string>
+    <string name="usage_diag_empty_hint">Crashes are written automatically to app-private storage and never sent out; while the app runs normally this stays empty.</string>
+
+    <!-- Plugin store -->
+    <string name="usage_plugin_title">Plugins</string>
+    <string name="usage_plugin_subtitle">%1$d installed · same data as the full panel</string>
+    <string name="usage_plugin_install">Install plugin</string>
+    <string name="usage_plugin_loading">Reading plugin list…</string>
+    <string name="usage_plugin_load_failed">Failed to read plugin list</string>
+    <string name="usage_plugin_bun_warn">No Bun on this device: the first install downloads it (may take a few minutes). The lite build has the plugin host disabled, so installed plugins won\'t take effect.</string>
+    <string name="usage_plugin_host_error">Plugin host error: %1$s</string>
+    <string name="usage_plugin_empty_title">No plugins installed yet</string>
+    <string name="usage_plugin_empty_hint">Tap ＋ at the top right to install by npm package name / github:owner/repo / local path.</string>
+    <string name="usage_plugin_spec_label">npm package / github:owner/repo / path</string>
+    <string name="usage_plugin_installing_hint">Installing… the first time may download Bun, please wait</string>
+    <string name="usage_plugin_installing">Installing…</string>
+    <string name="usage_plugin_install_btn">Install</string>
+    <string name="usage_plugin_uninstall_title">Uninstall plugin</string>
+    <string name="usage_plugin_uninstall_msg">Uninstall %1$s (%2$s). Its signed-in providers and config will be removed too.</string>
+    <string name="usage_plugin_uninstall">Uninstall</string>
+    <string name="usage_plugin_badge_disabled">Disabled</string>
+    <string name="usage_plugin_logged_in">Signed in: %1$s</string>
+    <string name="usage_plugin_enable">Enable</string>
+    <string name="usage_plugin_disable">Disable</string>
+
+    <!-- i18n wrapping-up: non-composable strings (via AppStrings.g) -->
+    <string name="usage_export_done_days">Exported %1$d days of detail</string>
+    <string name="usage_export_failed">Export failed</string>
+    <string name="usage_export_done_rows">Exported %1$d rows</string>
+    <string name="usage_log_export_empty">No logs to export</string>
+    <string name="usage_log_export_done_filtered">Exported %1$d filtered lines</string>
+    <string name="usage_log_export_done">Exported %1$d log lines</string>
+    <string name="usage_plugin_op_failed">Operation failed: %1$s</string>
+    <string name="usage_plugin_install_submitted">Install submitted</string>
+    <string name="usage_plugin_install_failed">Install failed: %1$s</string>
+    <string name="usage_plugin_uninstall_failed">Uninstall failed: %1$s</string>
+    <string name="usage_diag_read_failed">Read failed, the file may have been cleaned up</string>
+    <string name="usage_diag_read_failed_paren">(read failed, file may have been cleaned up)</string>
+    <string name="usage_diag_export_empty">No crash reports to export</string>
+    <string name="usage_diag_copied">Copied to clipboard</string>
+    <string name="usage_diag_share_subject">Magpie crash report %1$s</string>
+    <string name="usage_diag_cleared">Cleared %1$d reports</string>
+    <string name="usage_diag_clear_empty">No files to clear</string>
+    <string name="usage_diag_time_unknown">Unknown time</string>
+    <string name="usage_diag_export_header"># Magpie crash reports\n</string>
+    <string name="usage_diag_export_time_label">Exported at:\u0020</string>
+    <string name="usage_diag_export_summary">Total %1$d reports · common credentials auto-redacted, but review before sharing\n\n</string>
+    <string name="usage_diag_export_open_failed">Export failed: cannot open the target file</string>
+    <string name="usage_diag_export_done">Exported %1$d crash reports</string>
+    <string name="usage_diag_export_error">Export failed: %1$s</string>
+    <string name="usage_diag_share_chooser">Share crash report</string>
+    <string name="usage_diag_too_large">Report too large; use Export all instead</string>
+    <string name="usage_diag_no_share_app">No app available to share</string>
+
+    <!-- Daily breakdown table (DayTable) -->
+    <string name="usage_day_table_title">Daily breakdown</string>
+    <string name="usage_day_table_summary">%1$d days · %2$d requests</string>
+    <string name="usage_col_day">Date</string>
+    <string name="usage_col_req">Req</string>
+    <string name="usage_col_ok">OK</string>
+    <string name="usage_col_fail">Fail</string>
+    <string name="usage_col_in_tok">In tok</string>
+    <string name="usage_col_out_tok">Out tok</string>
+
+    <!-- Providers add/remove (non-composable messages in ProvidersViewModel) -->
+    <string name="usage_provider_added">Added %1$s</string>
+    <string name="usage_provider_deleted">Deleted %1$s</string>
+    <string name="usage_provider_action_failed">Failed: %1$s</string>
+
+</resources>

@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Common -->
+    <string name="settings_copy">Copy</string>
+    <string name="settings_reset">Reset</string>
+    <string name="settings_save">Save</string>
+    <string name="settings_unknown">unknown</string>
+
+    <!-- Settings top bar / search -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_search_placeholder">Search settings</string>
+    <string name="settings_clear">Clear</string>
+    <string name="settings_no_match">No matching settings</string>
+    <string name="settings_no_match_hint">"%1$s" didn\'t match any title or description, try another word</string>
+
+    <!-- Ports -->
+    <string name="settings_section_ports">Ports</string>
+    <string name="settings_ports_hint">Restart the gateway to apply</string>
+    <string name="settings_label_panel">Panel</string>
+    <string name="settings_label_gateway">Gateway</string>
+    <string name="settings_save_restart_gateway">Save and restart gateway</string>
+
+    <!-- Runtime -->
+    <string name="settings_section_run">Runtime</string>
+    <string name="settings_auto_start">Start on boot</string>
+    <string name="settings_auto_start_hint">Launch the gateway automatically after reboot</string>
+    <string name="settings_allow_lan">Allow LAN access</string>
+    <string name="settings_allow_lan_hint">Devices on the same network can open the panel at http://PHONE_IP:%1$d</string>
+    <string name="settings_battery_saver">Prefer battery saving</string>
+    <string name="settings_battery_saver_hint_on">Release the lock after 10 min idle, 30-min alarm; worst case waits for the fallback wakeup. Turn off = permanent lock, 5-min alarm, fastest response but more battery use</string>
+    <string name="settings_battery_saver_hint_off">Off: permanent lock + 5-min exact alarm, fastest response</string>
+    <string name="settings_limit_title">Usage limits (0 = disabled)</string>
+    <string name="settings_daily_req_limit">Daily request limit</string>
+    <string name="settings_daily_fail_limit">Daily failure limit</string>
+    <string name="settings_save_limits">Save limits</string>
+
+    <!-- Appearance -->
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_dynamic_color">Follow system dynamic color</string>
+    <string name="settings_dynamic_color_hint">Android 12+ uses wallpaper colors; when off, fixed magpie gold</string>
+
+    <!-- Access key -->
+    <string name="settings_section_web_key">Access key</string>
+    <string name="settings_panel_key">Panel key</string>
+    <string name="settings_panel_addr">Panel URL http://127.0.0.1:%1$d/?k=&lt;panel key&gt;</string>
+    <string name="settings_key_last4">Current key last 4: %1$s · resetting restarts the gateway automatically</string>
+    <string name="settings_copy_panel_addr">Copy panel URL (with key)</string>
+
+    <!-- Diagnostics -->
+    <string name="settings_section_diagnostics">Diagnostics</string>
+    <string name="settings_crash_records">Crash records</string>
+    <string name="settings_crash_records_hint">Saved automatically on crash; view / copy / export / clear</string>
+
+    <!-- Quota alert -->
+    <string name="settings_quota_alert_title">Quota alert</string>
+    <string name="settings_quota_alert_hint">Notify when account quota drops below the threshold (reads cache only, no provider re-read)</string>
+    <string name="settings_quota_alert_threshold">Alert threshold</string>
+    <string name="settings_quota_alert_threshold_hint">Notify when remaining quota falls below this percentage</string>
+
+    <!-- Backup: encryption -->
+    <string name="settings_backup_encrypt">Encrypt with password</string>
+    <string name="settings_backup_encrypt_hint">When on, exports an encrypted JSON; the same password is required to import</string>
+    <string name="settings_backup_password">Backup password</string>
+    <string name="settings_backup_export_encrypted">Export encrypted</string>
+    <string name="settings_backup_pwd_note">The password is kept in memory only and must be re-entered after an app restart; a lost password makes the backup unrecoverable.</string>
+    <string name="settings_backup_pwd_prompt">This is an encrypted backup; enter the password set when exporting</string>
+
+    <!-- Agent access -->
+    <string name="settings_gateway_own_keys_hint">magpie only accepts keys it created itself: Panel → Gateway → New key, then come back and refresh.</string>
+    <string name="settings_gateway_use">Use</string>
+    <string name="settings_gateway_refresh">Refresh</string>
+    <string name="settings_gateway_fill_first">Fill first</string>
+    <string name="settings_gateway_key_label">Gateway key</string>
+    <string name="settings_gateway_testing">Testing…</string>
+    <string name="settings_gateway_test">Test connection</string>
+    <string name="settings_gateway_test_ok">Connection OK · %1$s</string>
+    <string name="settings_gateway_test_fail">Connection failed · %1$s</string>
+
+    <!-- Version -->
+    <string name="settings_section_version">Version</string>
+    <string name="settings_version_checking">Checking…</string>
+    <string name="settings_version_unchecked">Not checked</string>
+    <string name="settings_version_failed">Failed</string>
+    <string name="settings_version_has_update">Update available</string>
+    <string name="settings_version_latest">Up to date</string>
+    <string name="settings_version_builtin_gateway">Built-in gateway v%1$s</string>
+    <string name="settings_version_new_available">New version %1$s, tap "Update now" on Home</string>
+    <string name="settings_version_check_fail">Check failed: %1$s</string>
+    <string name="settings_version_no_feed">This build has no built-in update source; version updates are not checked</string>
+
+    <!-- Gateway binary -->
+    <string name="settings_section_gateway_bin">Gateway binary</string>
+    <string name="settings_gw_bin_desc">Replaces only the magpie program itself, not the whole app. The gateway restarts automatically after switching; revert to the built-in version if something goes wrong.</string>
+    <string name="settings_gw_bin_current">Current %1$s</string>
+    <string name="settings_gw_bin_latest">Latest %1$s</string>
+    <string name="settings_gw_bin_updatable"> · update available</string>
+    <string name="settings_gw_bin_latest_suffix"> · up to date</string>
+    <string name="settings_gw_bin_downloaded">Downloaded %1$s</string>
+    <string name="settings_gw_bin_downloading">Downloading %1$d%%</string>
+    <string name="settings_gw_bin_check">Check</string>
+    <string name="settings_gw_bin_downloading_label">Downloading…</string>
+    <string name="settings_gw_bin_update">Update</string>
+    <string name="settings_gw_bin_revert">Revert to built-in</string>
+
+    <!-- Background keep-alive -->
+    <string name="settings_section_keep_alive">Background keep-alive</string>
+    <string name="settings_keep_alive_desc">Foreground service + 10s watchdog + 5-min alarm + JobScheduler four-layer protection. Missing any one may let the background be frozen.</string>
+    <string name="settings_keep_alive_health_hint">The current status and one-tap jump for the 4 system permissions are in the "Keep-alive check" card below.</string>
+    <string name="settings_autostart_whitelist">Auto-start whitelist</string>
+    <string name="settings_app_details">App details</string>
+
+    <!-- Keep-alive check -->
+    <string name="settings_section_keep_health">Keep-alive check</string>
+    <string name="settings_keep_health_missing">Missing one may let the system freeze it</string>
+    <string name="settings_keep_health_done">Keep-alive configured</string>
+    <string name="settings_health_overlay">Persistent overlay</string>
+    <string name="settings_health_overlay_hint">Foreground service stays visible in background</string>
+    <string name="settings_health_battery">Ignore battery optimization</string>
+    <string name="settings_health_battery_hint">Not whitelisted gets frozen by Doze</string>
+    <string name="settings_health_alarm">Exact alarms</string>
+    <string name="settings_health_alarm_hint">Fallback alarms need exact scheduling</string>
+    <string name="settings_health_notify">Notification permission</string>
+    <string name="settings_health_notify_hint">Disabling the foreground notification lowers keep-alive priority</string>
+    <string name="settings_freezer_title">ColorOS anti-freeze (the real cause of drops after long backgrounding)</string>
+    <string name="settings_freezer_status">Cache freezer: %1$s · Battery bucket: %2$s</string>
+    <string name="settings_freezer_na">N/A</string>
+    <string name="settings_freezer_ok">Freezer is off; the background won\'t be frozen.</string>
+    <string name="settings_freezer_bad">Some OEM ROMs (ColorOS/MIUI, etc.) freeze background processes (the port still LISTENs but connections fail). Disable the freezer over adb:\nadb shell settings put global cached_apps_freezer disabled (requires Developer options · Wireless debugging)</string>
+    <string name="settings_health_enabled">Enabled</string>
+    <string name="settings_health_go_enable">Enable</string>
+
+    <!-- Non-composable text (snackbar / export-import / placeholders) -->
+    <string name="settings_dash">—</string>
+    <string name="settings_gateway_ip_placeholder">&lt;PHONE_IP&gt;</string>
+    <string name="settings_unknown_error">Unknown error</string>
+    <string name="settings_toast_port_saved">Saved, applying new ports</string>
+    <string name="settings_toast_port_invalid">Ports must be 1024-65535 and must differ</string>
+    <string name="settings_toast_limits_saved">Limits saved</string>
+    <string name="settings_toast_limits_invalid">Limits must be between 0 and 1000000</string>
+    <string name="settings_toast_panel_key_copied">Panel key copied</string>
+    <string name="settings_toast_panel_key_reset">Panel key reset and the new one copied</string>
+    <string name="settings_toast_panel_addr_copied">Panel URL with key copied</string>
+    <string name="settings_toast_key_copied">Copied %1$s</string>
+    <string name="settings_toast_gateway_key_saved">Saved, takes effect after the gateway restarts</string>
+    <string name="settings_toast_gw_update_started">The gateway restarts automatically after the download completes</string>
+    <string name="settings_toast_gw_reverted">Reverted to the built-in gateway</string>
+    <string name="settings_toast_read_backup_failed">Failed to read the backup file</string>
+    <string name="settings_toast_set_password_first">Please set a password first</string>
+    <string name="settings_export_fail_write">Export failed: cannot write the selected file</string>
+    <string name="settings_export_encrypted_ok">Encrypted backup exported (the same password is required to import)</string>
+    <string name="settings_import_fail_msg">Import failed: %1$s</string>
+</resources>

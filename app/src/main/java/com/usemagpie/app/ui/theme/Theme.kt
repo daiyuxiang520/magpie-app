@@ -16,6 +16,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -41,7 +42,8 @@ private val DarkColors = darkColorScheme(
     surface = SurfaceDark,
     onSurface = Color(0xFFE6E8EE),
     surfaceVariant = SurfaceDark2,
-    onSurfaceVariant = Color(0xFFB4BCCB),
+    // 深色下发闷多来自次要文字偏灰、描边几乎看不见：这里把次要文字提亮、描边加一点点。
+    onSurfaceVariant = Color(0xFFC3CAD7),
     // 补齐 M3 的全部容器色：原来只定义了 Highest，Card 默认取 surfaceContainerLow
     // 会落回 Material3 基准调色板的紫灰，深色下偏冷、浅色下就是那个发闷的蓝灰。
     surfaceDim = BgDark,
@@ -51,8 +53,8 @@ private val DarkColors = darkColorScheme(
     surfaceContainer = SurfaceDark2,
     surfaceContainerHigh = Color(0xFF2A303C),
     surfaceContainerHighest = Color(0xFF2C3341),
-    outline = Color(0xFF3A4252),
-    outlineVariant = Color(0xFF2A3140),
+    outline = Color(0xFF454E60),
+    outlineVariant = Color(0xFF333B4A),
     error = Color(0xFFFF6B6B),
     onError = Color(0xFF2A0F10),
     errorContainer = Color(0xFF3A1E20),
@@ -148,7 +150,22 @@ private fun Typography.tabular(): Typography = copy(
     labelSmall = labelSmall.copy(fontFeatureSettings = "tnum"),
 )
 
-private val MagpieTypography = Typography().tabular()
+/**
+ * 统一的排版层级：标题统一加粗到 SemiBold/Tight，正文保持常规字重，
+ * label（按钮/胶囊/副标题）统一 Medium。只调字重，不改字号，避免撑破现有布局。
+ * 最后再套 [tabular] 让所有数字保持等宽。
+ */
+private val MagpieTypography: Typography = Typography().let { t ->
+    t.copy(
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.Medium),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = t.labelMedium.copy(fontWeight = FontWeight.Medium),
+        labelSmall = t.labelSmall.copy(fontWeight = FontWeight.Medium),
+    )
+}.tabular()
 
 @Composable
 fun MagpieTheme(

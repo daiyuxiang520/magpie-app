@@ -8,8 +8,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.usemagpie.app.R
 import com.usemagpie.app.core.Settings
 
 /**
@@ -28,10 +30,10 @@ fun QuotaAlertSettings() {
     val settings = remember { Settings.get(ctx) }
     val s by settings.state.collectAsState()
 
-    SectionCard(icon = Icons.Default.Warning, title = "额度预警") {
+    SectionCard(icon = Icons.Default.Warning, title = stringResource(R.string.settings_quota_alert_title)) {
         ToggleRow(
-            label = "额度预警",
-            hint = "账号额度低于阈值时发通知（只读缓存，不触发厂商重读）",
+            label = stringResource(R.string.settings_quota_alert_title),
+            hint = stringResource(R.string.settings_quota_alert_hint),
             checked = s.quotaAlertOn,
             onChange = { settings.setQuotaAlertOn(it) },
         )
@@ -39,14 +41,14 @@ fun QuotaAlertSettings() {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "预警阈值",
+                    stringResource(R.string.settings_quota_alert_threshold),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     color = if (s.quotaAlertOn) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "额度剩余低于该百分比时提醒",
+                    stringResource(R.string.settings_quota_alert_threshold_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

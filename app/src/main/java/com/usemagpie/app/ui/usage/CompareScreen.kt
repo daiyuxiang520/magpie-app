@@ -22,11 +22,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.CompareStats
 import com.usemagpie.app.ui.theme.CardGap
 import com.usemagpie.app.ui.theme.MagpieCard
@@ -87,7 +90,7 @@ fun CompareScreen(nav: NavController) {
             }
             Toast.makeText(
                 ctx,
-                if (ok) "已导出 $rowCount 行" else "导出失败",
+                if (ok) AppStrings.g(R.string.usage_export_done_rows, rowCount) else AppStrings.g(R.string.usage_export_failed),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -123,13 +126,13 @@ fun CompareScreen(nav: NavController) {
                 title = {
                     Column {
                         Text(
-                            "模型对比",
+                            stringResource(R.string.usage_compare_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
                         Text(
-                            "同一模型经不同上游 · 来自 usage.jsonl",
+                            stringResource(R.string.usage_compare_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -138,16 +141,16 @@ fun CompareScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.usage_common_back))
                     }
                 },
                 actions = {
                     IconButton(
                         onClick = { exportLauncher.launch(csvFileName(days)) },
                         enabled = groups.isNotEmpty() && !loading,
-                    ) { Icon(Icons.Default.FileDownload, "导出 CSV") }
+                    ) { Icon(Icons.Default.FileDownload, stringResource(R.string.usage_export_csv)) }
                     IconButton(onClick = { scope.launch { reload(days) } }, enabled = !loading) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.usage_common_refresh))
                     }
                 },
             )
@@ -162,7 +165,7 @@ fun CompareScreen(nav: NavController) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text("正在统计模型对比…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.usage_compare_loading), style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
@@ -196,11 +199,21 @@ fun CompareScreen(nav: NavController) {
 }
 
 /** 数据行的相对排序枚举；默认 [LATENCY_ASC]（延迟越低越好）。只影响当前页面渲染顺序，不改数据层。 */
-private enum class SortMode(val label: String) {
-    LATENCY_ASC("延迟↑"),
-    OKRATE_DESC("成功率↓"),
-    REQ_DESC("请求↓"),
+private enum class SortMode {
+    LATENCY_ASC,
+    OKRATE_DESC,
+    REQ_DESC,
 }
+
+/** 排序标签的本地化取键：enum 本身是非 composable，故在 composable 里把枚举映射到资源键。 */
+@Composable
+private fun sortLabel(m: SortMode): String = stringResource(
+    when (m) {
+        SortMode.LATENCY_ASC -> R.string.usage_compare_sort_latency
+        SortMode.OKRATE_DESC -> R.string.usage_compare_sort_okrate
+        SortMode.REQ_DESC -> R.string.usage_compare_sort_req
+    }
+)
 
 /** 按 [mode] 对某个模型的各 provider 行重新排序（返回新 List，不改原数据）。
  *  avgMs<=0 = 该 provider 无有效延迟，统一当作 Long.MAX_VALUE 排最后（别让它冒充最快）。 */
@@ -230,7 +243,7 @@ private fun InlineErrorBar(msg: String, onRetry: () -> Unit) {
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            "刷新失败：$msg（显示的是上次结果）",
+            stringResource(R.string.usage_compare_refresh_failed, msg),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.error,
             modifier = Modifier.weight(1f),
@@ -238,7 +251,7 @@ private fun InlineErrorBar(msg: String, onRetry: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         TextButton(onClick = onRetry) {
-            Text("重试", style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.usage_common_retry), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -249,7 +262,7 @@ private fun DaysSwitch(cur: Int, onPick: (Int) -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        listOf(7 to "近 7 天", 30 to "近 30 天").forEach { (d, label) ->
+        listOf(7 to stringResource(R.string.usage_compare_range_7d), 30 to stringResource(R.string.usage_compare_range_30d)).forEach { (d, label) ->
             val sel = cur == d
             OutlinedButton(
                 onClick = { onPick(d) },
@@ -294,7 +307,7 @@ private fun SortSwitch(cur: Int, onPick: (Int) -> Unit) {
                 ),
                 label = {
                     Text(
-                        m.label,
+                        sortLabel(m),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
@@ -381,10 +394,10 @@ private fun ThinDivider() {
 @Composable
 private fun TableHeader() {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        HeaderCell("供应商", 1.6f, TextAlign.Start)
-        HeaderCell("请求", 0.9f, TextAlign.End)
-        HeaderCell("成功率", 1.0f, TextAlign.End)
-        HeaderCell("平均", 0.9f, TextAlign.End)
+        HeaderCell(stringResource(R.string.usage_compare_header_provider), 1.6f, TextAlign.Start)
+        HeaderCell(stringResource(R.string.usage_compare_header_req), 0.9f, TextAlign.End)
+        HeaderCell(stringResource(R.string.usage_compare_header_okrate), 1.0f, TextAlign.End)
+        HeaderCell(stringResource(R.string.usage_compare_header_avg), 0.9f, TextAlign.End)
         HeaderCell("P95", 0.9f, TextAlign.End)
     }
 }
@@ -433,8 +446,7 @@ private fun RowScope.CellText(text: String, w: Float, color: Color, fw: FontWeig
 @Composable
 private fun FooterNote(days: Int) {
     Text(
-        "说明：同一模型经不同上游的对比，数据来自本机 usage.jsonl，只统计经过本网关的请求；" +
-            "P95 为最近 $days 天内该组延迟样本估算（超大数据量按前 2 万条近似）。",
+        stringResource(R.string.usage_compare_footer, days),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -453,10 +465,10 @@ private fun EmptyCompare(days: Int) {
             modifier = Modifier.size(30.dp),
         )
         Spacer(Modifier.height(10.dp))
-        Text("最近 $days 天没有可对比的模型数据", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.usage_compare_empty_recent, days), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "从 Agent 侧发请求后，这里会按「模型 × 上游」统计请求数、成功率与延迟",
+            stringResource(R.string.usage_compare_empty_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -473,7 +485,7 @@ private fun ErrorState(msg: String, onRetry: () -> Unit) {
     ) {
         Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp))
         Spacer(Modifier.height(10.dp))
-        Text("对比数据读取失败", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.usage_compare_error), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
             msg,
@@ -482,7 +494,7 @@ private fun ErrorState(msg: String, onRetry: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onRetry) { Text("重试") }
+        Button(onClick = onRetry) { Text(stringResource(R.string.usage_common_retry)) }
     }
 }
 

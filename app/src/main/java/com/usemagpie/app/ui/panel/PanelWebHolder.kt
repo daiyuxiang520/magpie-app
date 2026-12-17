@@ -1,6 +1,7 @@
 package com.usemagpie.app.ui.panel
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -201,6 +202,15 @@ object PanelWebHolder {
         ws.setSupportZoom(false)
         // 硬件层渲染，软件层在长列表 SPA 上滚动明显更慢
         view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // 【内存修复 P0】不再强制 IMPORTANT：让 WebView 使用系统默认渲染优先级（BOUND），
+        // 系统在内存紧张/不可见时可回收渲染进程，降低被 ColorOS o-stop/LMK 整进程杀的概率。
+        // （原 RENDERER_PRIORITY_IMPORTANT 会主动对抗系统回收，是后台高内存被杀的因素之一。）
+        // 关掉滚动到边界时的拉伸/发光（overScroll）效果：那层反光要额外绘制一帧，长列表快速
+        // 滚到底/顶时更费；关掉后滚动更稳，不影响正常滚动与惯性。
+        view.overScrollMode = View.OVER_SCROLL_NEVER
+        // 不预光栅化离屏内容：省内存与 GPU 纹理，滚动时再按需光栅化，避免一次性铺满大位图。
+        // 个别老内核可能没有该设置，runCatching 兜底，失败就当没设，绝不崩。
+        runCatching { ws.setOffscreenPreRaster(false) }
         // 深浅跟随：优先 algorithmic darkening（API 33+ 官方方式，经 webkit 兼容层）；
         // 旧内核回落到已废弃的 FORCE_DARK。全部 feature 守卫 + runCatching，老设备/不支持就当没设，绝不崩。
         runCatching {

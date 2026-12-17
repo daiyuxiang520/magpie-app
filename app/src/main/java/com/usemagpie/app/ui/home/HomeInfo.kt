@@ -52,11 +52,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.R
 import com.usemagpie.app.ui.theme.MagpieCard
 
 /** Agent 接入信息：默认收起（首页更短），展开后默认掩码，点「显示」才看完整密钥。 */
@@ -77,7 +79,7 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                 Icon(Icons.Default.VpnKey, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Agent 接入", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(stringResource(R.string.gateway_agent_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     Text(
                         ui.gatewayBaseUrl,
                         style = MaterialTheme.typography.labelSmall,
@@ -89,7 +91,7 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                 }
                 Icon(
                     if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) "收起" else "展开",
+                    contentDescription = if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.common_expand),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
@@ -109,12 +111,12 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                     OutlinedButton(onClick = { revealed = !revealed }, shape = TileShape, modifier = Modifier.weight(1f)) {
                         Icon(if (revealed) Icons.Default.VisibilityOff else Icons.Default.Visibility, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (revealed) "隐藏" else "显示", style = MaterialTheme.typography.labelMedium)
+                        Text(if (revealed) stringResource(R.string.common_hide) else stringResource(R.string.common_show), style = MaterialTheme.typography.labelMedium)
                     }
                     FilledTonalButton(onClick = { copy(ctx, "gateway key", ui.gatewayKey) }, shape = TileShape, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("复制密钥", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.gateway_copy_key), style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -125,12 +127,12 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                 ) {
                     Icon(Icons.Default.Link, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("复制接入地址", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.gateway_copy_base_url), style = MaterialTheme.typography.labelMedium)
                 }
                 Spacer(Modifier.height(10.dp))
-                // 通用说明：这个网关不是只给 DSH Go 用的，任何 OpenAI 兼容客户端都行
+                // 通用说明：这个网关不是只给某一个客户端用的，任何 OpenAI 兼容客户端都行
                 Text(
-                    "任何兼容 OpenAI 接口的客户端都能接入：DSH Go、Claude Code、Codex、Cursor、Cline、Chatbox 等",
+                    stringResource(R.string.gateway_clients_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -141,14 +143,14 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "接入示例",
+                        stringResource(R.string.gateway_examples_title),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f),
                     )
                     Icon(
                         if (examplesOpen) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (examplesOpen) "收起示例" else "展开示例",
+                        contentDescription = if (examplesOpen) stringResource(R.string.gateway_examples_collapse) else stringResource(R.string.gateway_examples_expand),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
                     )
@@ -161,10 +163,9 @@ internal fun GatewayKeyCard(ui: HomeUi) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ExampleRow("DSH Go", "Base URL 填上面的地址，API Key 填网关密钥")
-                            ExampleRow("Claude Code", "ANTHROPIC_BASE_URL = 地址\nANTHROPIC_AUTH_TOKEN = 网关密钥")
-                            ExampleRow("Codex / Cursor / Cline", "Base URL + API Key 两栏分别填地址和密钥")
-                            ExampleRow("Chatbox 等桌面客户端", "API 地址选 OpenAI 兼容，填地址 + 密钥")
+                            ExampleRow("Claude Code", stringResource(R.string.gateway_example_claude_how))
+                            ExampleRow("Codex / Cursor / Cline", stringResource(R.string.gateway_example_codex_how))
+                            ExampleRow(stringResource(R.string.gateway_example_chatbox_name), stringResource(R.string.gateway_example_chatbox_how))
                         }
                     }
                 }
@@ -246,7 +247,7 @@ internal fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "发现新版本 ${feed?.versionName ?: ""}",
+                    stringResource(R.string.home_update_found, feed?.versionName ?: ""),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -257,7 +258,7 @@ internal fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
 
             val sizeText = feed?.size?.takeIf { it > 0 }?.let { " · ${fmtSize(it)}" } ?: ""
             Text(
-                "版本 ${ui.installedCode} → 新版 ${feed?.versionCode ?: 0}$sizeText",
+                stringResource(R.string.home_update_version_line, ui.installedCode, feed?.versionCode ?: 0, sizeText),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -276,7 +277,7 @@ internal fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
                     TextButton(
                         onClick = { expanded = !expanded },
                         contentPadding = PaddingValues(0.dp),
-                    ) { Text(if (expanded) "收起" else "展开全部") }
+                    ) { Text(if (expanded) stringResource(R.string.common_collapse) else stringResource(R.string.home_update_expand_all)) }
                 }
             }
 
@@ -287,7 +288,7 @@ internal fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
                     modifier = Modifier.fillMaxWidth().height(6.dp),
                 )
                 Text(
-                    "正在下载更新包 $p%",
+                    stringResource(R.string.home_downloading, p),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
@@ -303,17 +304,17 @@ internal fun UpdateCard(ui: HomeUi, vm: HomeViewModel) {
                     enabled = p == null,
                     shape = TileShape,
                     modifier = Modifier.weight(1f),
-                ) { Text(if (p != null) "下载中…" else "立即更新") }
+                ) { Text(if (p != null) stringResource(R.string.home_update_downloading) else stringResource(R.string.home_update_now)) }
                 OutlinedButton(
                     onClick = { vm.dismissUpdate() },
                     enabled = p == null,
                     shape = TileShape,
                     modifier = Modifier.weight(1f),
-                ) { Text("以后再说") }
+                ) { Text(stringResource(R.string.home_update_later)) }
             }
             if (ui.downloadProgress == 100 && ui.downloadError == null) {
                 Text(
-                    "已下载完成并校验通过，正在唤起系统安装器…",
+                    stringResource(R.string.home_update_done),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )

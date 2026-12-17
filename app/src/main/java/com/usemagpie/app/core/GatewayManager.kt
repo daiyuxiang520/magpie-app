@@ -1,6 +1,7 @@
 package com.usemagpie.app.core
 
 import android.content.Context
+import com.usemagpie.app.BuildConfig
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,16 @@ class GatewayManager private constructor(private val app: Context) {
     /** 当前进程启动时使用的面板 key；与设置里的 key 不一致说明需要重启。 */
     @Volatile private var launchedWebKey: String = ""
 
+    /** 网关 stdout 里打印的面板链接 `?k=<key>`（用于自动对齐实际 key）。 */
+    private val webKeyInLine = Regex("[?&]k=([A-Za-z0-9._~-]{16,})")
+
+    /**
+     * 托管进程「异常退出」回调：只有退出的是当前托管的那个进程时才回调（主动 stop/restart
+     * 会先把 [process] 置空，不会触发）。在 IO 线程调用，实现方需自行切线程。
+     * 用途：让前台服务的看门狗不必干等下一个 30s tick，进程一死就能在 ~1s 内开始恢复。
+     */
+    @Volatile var onProcessExit: ((exitCode: Int) -> Unit)? = null
+
     val workDir: File get() = File(app.filesDir, "gateway").apply { mkdirs() }
 
     fun configDir(): File = File(workDir, ".config/magpie")
@@ -80,12 +91,51 @@ class GatewayManager private constructor(private val app: Context) {
 
     @Synchronized
     fun start(): Boolean {
+        // 用户主动停止过：任何「迟到的」启动（看门狗 restartAsync 的 600ms 等待窗口、
+        // 后台线程兜底）都不许把网关重新拉起来，避免留下没有前台通知的孤儿进程。
+        // 正规的「用户手动启动」会先在 GatewayService.onStartCommand 里清掉这个标记，
+        // 所以不会被误拦。
+        if (KeepAlive.isUserStopped(app)) {
+            LogBus.emit("[app] 用户已主动停止网关，取消本次启动")
+            _status.value = _status.value.copy(running = false, pid = -1, lastError = "用户已停止网关")
+            return false
+        }
         if (isProcessAlive()) return true
         val s = settings.state.value
         val nativeDir = app.applicationInfo.nativeLibraryDir
         // 优先用「网关更新」下载到 filesDir 的新版二进制，其次用 APK 内置的 libmagpie.so
         val staged = GatewayUpdater.binFile(app)
-        val useStaged = staged.exists() && staged.length() > 1024 * 1024
+        // targetSdk>=29 的应用私有目录是 noexec：下载来的二进制根本 exec 不了（error=13）。
+        // 先探测一次，不能执行就立刻回退，绝不为它去杀正在运行的网关（那正是「重连」的来源）。
+        val stagedExists = staged.exists() && staged.length() > 1024 * 1024
+        val stagedUsable = stagedExists && canExec(staged)
+        if (stagedExists && !stagedUsable) {
+            LogBus.emit("[app] 下载的网关无法执行（私有目录 noexec），已回退内置版本；升级请安装新 APK")
+            runCatching { GatewayUpdater.revert(app) }
+        }
+        val useStaged = stagedUsable
+        // 只有「没有待生效的新二进制」时才接管残留网关（本进程无句柄、但端口上认本机 key）。
+        // 有待升级的新二进制时必须让新版本真正跑起来，否则升级永远不生效。
+        // 端口在听、且不是明确 401 就优先接管（探测超时=UNKNOWN 也接管）：
+        // 否则「健康孤儿网关恰好探测超时」会再 spawn 一个 → 抢端口失败、本次启动失败（短暂断流）。
+        if (probePanel(300) && panelKeyStatus(300) != KeyProbe.REJECTED) {
+            val runningVer = gatewayVersion()
+            // 版本读不到（超时/鉴权失败）也先接管，别误当旧版把它杀掉。
+            if (runningVer == null || runningVer == BuildConfig.GATEWAY_VERSION) {
+                // 同版本：即使有待下载的二进制也直接接管，避免「先杀再建」造成每次重开都断流。
+                launchedWebKey = s.webKey
+                _status.value = GatewayStatus(
+                    running = true, pid = -1,
+                    panelPort = s.panelPort, gatewayPort = s.gatewayPort, uptimeMs = 0,
+                )
+                LogBus.emit("[app] 接管现存网关（版本 $runningVer）")
+                return true
+            }
+            // 端口上是旧版本：清理后强制启用本次内置版本
+            LogBus.emit("[app] 现存网关是旧版本 ${runningVer ?: "?"}，清理后启用内置 ${BuildConfig.GATEWAY_VERSION}")
+            killOrphanGateways()
+            runCatching { Thread.sleep(600) }
+        }
         val bin = if (useStaged) staged else File(nativeDir, "libmagpie.so")
         if (!bin.exists()) {
             _status.value = _status.value.copy(running = false, lastError = "缺少网关二进制")
@@ -223,23 +273,53 @@ class GatewayManager private constructor(private val app: Context) {
                 while (true) {
                     val line = br.readLine() ?: break
                     LogBus.emit(line)
+                    // 解析本次网关启动横幅里的面板链接（“magpie web on http://…?k=<key>”）。
+                    // 只认启动横幅、且必须是「当前托管的这个子进程」的输出：绝不从普通请求日志、
+                    // 旧进程或外来实例的输出里采纳 key（安全）。
+                    // 这样即使 magpie 不认 MAGPIE_WEB_KEY、每次 run 换新 key，App 也会
+                    // 自动对齐到真实 key，用户不必再手动输入/粘贴新的面板 URL。
+                    val isBanner = line.contains("magpie web on") ||
+                        (line.contains("magpie web") && line.contains("http"))
+                    if (process === p && p.isAlive && isBanner && line.contains("?k=")) {
+                        webKeyInLine.find(line)?.groupValues?.getOrNull(1)?.let { k ->
+                            val cur = settings.state.value.webKey
+                            if (k != cur && settings.adoptWebKey(k)) {
+                                launchedWebKey = k
+                                LogBus.emit("[app] 已采用本网关启动横幅里的面板 key（…${k.takeLast(4)}），面板 URL 已自动对齐")
+                            }
+                        }
+                    }
                 }
             }
-        } catch (_: Exception) {
-        }
+        } catch (_: Exception) { }
     }
 
     private suspend fun watchExit(p: Process) {
         val code = try { p.waitFor() } catch (e: Exception) { -1 }
         if (process === p) {
-            _status.value = _status.value.copy(running = false, pid = -1, lastError = "进程退出 code=$code")
-            LogBus.emit("[app] 网关进程退出 code=$code")
+            val upSec = if (startAt > 0) ((System.currentTimeMillis() - startAt) / 1000).coerceAtLeast(0) else 0
+            // 把退出原因翻译成人话，便于用户/远程排查「后台挂久了就停」到底是被谁杀的。
+            val why = when (code) {
+                0 -> "正常退出"
+                137, 9 -> "被系统杀死（SIGKILL，常见于内存回收/后台冻结）"
+                143, 15 -> "收到 SIGTERM"
+                else -> "异常退出 code=$code"
+            }
+            _status.value = _status.value.copy(running = false, pid = -1, lastError = "$why（运行 ${upSec}s）")
+            LogBus.emit("[app] 网关进程退出：$why（code=$code，运行 ${upSec}s），交由看门狗恢复")
+            // 通知前台服务立刻安排恢复（服务已销毁/用户主动停止时实现方会自行忽略）。
+            runCatching { onProcessExit?.invoke(code) }
         }
     }
 
     @Synchronized
     fun stop() {
-        val p = process ?: return
+        // 先按 pid 结束真正的网关进程（升级/停止时确保端口释放，否则新二进制绑定失败）。
+        killGatewayPids()
+        val p = process ?: run {
+            _status.value = _status.value.copy(running = false, pid = -1)
+            return
+        }
         LogBus.emit("[app] 正在停止网关 (SIGTERM)")
         try {
             p.destroy()
@@ -295,6 +375,12 @@ class GatewayManager private constructor(private val app: Context) {
     /** 若 key 已变更则自动重启，返回是否发生了重启。 */
     fun ensureWebKeyApplied(): Boolean {
         if (!webKeyChanged()) return false
+        // 【稳定性修复】若网关其实已经在接受当前 key（例如刚采纳了它打印的 key），就不重启——
+        // 避免 key 微小差异/采纳竞态导致的周期性重启（表现为「时不时断开」）。
+        if (panelKeyStatus(800) != KeyProbe.REJECTED) {
+            launchedWebKey = settings.state.value.webKey
+            return false
+        }
         LogBus.emit("[app] 面板 key 已变更，重启网关使其生效")
         // 不在调用线程上等：本方法会在主线程（面板组合体 / factory）被调用，
         // 只要「确实变了」这件事同步告诉调用方即可，重启本身丢后台。
@@ -318,15 +404,22 @@ class GatewayManager private constructor(private val app: Context) {
      * 若 3430 被「外部/第二份没带 env 的 magpie」占着（如 Termux:Boot 自启、残留进程），
      * 端口探测会误判为健康，而那台 magpie 每开机换新 key，用户手里的旧 URL 全部 401。
      *
-     * 判定：GET /?k=<当前 webKey>，不跟随重定向。带正确 key 时服务端回 303（登录并下发 cookie），
-     * 外部实例/钥匙不对会回 401。返回 true = 监听者认我们的 key（健康）；
-     * false = 端口通但 key 不被认可（可疑外来实例），调用方据此告警而不是盲目信任。
+     * 判定：GET /?k=<当前 webKey>，不跟随重定向。带正确 key 时服务端回 303（登录并下发 cookie）
+     * 或 2xx/3xx → ACCEPTED；明确 401 → REJECTED（外部实例/钥匙不对）；超时、连接异常、
+     * 5xx 等一律 UNKNOWN（不能据此判定不认可，更不能据此重启健康网关）。
      *
-     * 只读探测，不改变任何会话/配置；任何异常按「不认可」处理（保守）。
+     * 只读探测，不改变任何会话/配置；任何异常都按 UNKNOWN 处理（保守）。
      */
-    fun panelAcceptsOurKey(timeoutMs: Int = 1200): Boolean {
+    enum class KeyProbe { ACCEPTED, REJECTED, UNKNOWN }
+
+    /**
+     * 三态探测：只有**明确 401** 才是「key 不被认可」。
+     * 超时/连接异常/5xx 一律 UNKNOWN —— 面板是 1.3MB SPA，忙起来 700ms 探测经常超时，
+     * 把超时当 rejected 会误判并重启本来健康的网关（= 用户看到的「时不时断开」）。
+     */
+    fun panelKeyStatus(timeoutMs: Int = 1200): KeyProbe {
         val s = settings.state.value
-        if (s.webKey.isBlank()) return false
+        if (s.webKey.isBlank()) return KeyProbe.UNKNOWN
         val conn = try {
             (URL("http://127.0.0.1:${s.panelPort}/?k=${s.webKey}").openConnection() as HttpURLConnection).apply {
                 connectTimeout = timeoutMs
@@ -334,24 +427,19 @@ class GatewayManager private constructor(private val app: Context) {
                 instanceFollowRedirects = false
                 requestMethod = "GET"
             }
-        } catch (_: Exception) { return false }
+        } catch (_: Exception) { return KeyProbe.UNKNOWN }
         return try {
-            val code = conn.responseCode
-            // 303/302 = 带 key 登录成功；200 也可能是已登录页；401 = key 不被认可
-            code != HttpURLConnection.HTTP_UNAUTHORIZED
+            when (conn.responseCode) {
+                HttpURLConnection.HTTP_UNAUTHORIZED -> KeyProbe.REJECTED
+                in 200..399 -> KeyProbe.ACCEPTED
+                else -> KeyProbe.UNKNOWN
+            }
         } catch (_: Exception) {
-            false
+            KeyProbe.UNKNOWN
         } finally {
             conn.disconnect()
         }
     }
-
-    /**
-     * 端口在线但认不出我们的 key —— 基本可断定是外部实例占用。
-     * 只在「我们自己的子进程不在」时才有意义（自己占端口时 [panelAcceptsOurKey] 必为 true）。
-     */
-    fun isForeignPanelOnPort(timeoutMs: Int = 1200): Boolean =
-        !isProcessAlive() && probePanel(timeoutMs) && !panelAcceptsOurKey(timeoutMs)
 
     fun probeGateway(timeoutMs: Int = 1200): Boolean {
         val port = settings.state.value.gatewayPort
@@ -375,9 +463,81 @@ class GatewayManager private constructor(private val app: Context) {
 
     /** Process.pid() 是 API26+，minSdk24 用反射兜底。 */
     private fun pidOf(p: Process): Long = try {
-        val m = Process::class.java.getMethod("pid")
-        (m.invoke(p) as Long)
+        // Android 的 java.lang.Process 不一定有 pid()：先试方法，再退回读实现类（libcore ProcessImpl）的 pid 字段。
+        runCatching { (Process::class.java.getMethod("pid").invoke(p) as Long) }.getOrNull()
+            ?: runCatching {
+                val f = p.javaClass.getDeclaredField("pid")
+                f.isAccessible = true
+                (f.get(p) as Int).toLong()
+            }.getOrNull()
+            ?: -1L
     } catch (_: Exception) { -1L }
+
+    /** 网关输出文件（脱离 App 后仍能写；App 重开时再跟文件）。 */
+    fun gatewayLogFile(): File = File(workDir, "gateway.log")
+
+    /** 扫描 /proc，找出所有「本 App 路径的 libmagpie」进程 pid（含脱离 App 的网关）。 */
+    fun gatewayPids(): List<Int> = try {
+        val nd = File(app.applicationInfo.nativeLibraryDir, "libmagpie.so").absolutePath
+        val myPid = android.os.Process.myPid()
+        File("/proc").listFiles()?.mapNotNull { d ->
+            val pid = d.name.toIntOrNull() ?: return@mapNotNull null
+            if (pid == myPid) return@mapNotNull null
+            val cmd = runCatching { File(d, "cmdline").readBytes().toString(Charsets.UTF_8).trim('\u0000', ' ') }.getOrNull() ?: return@mapNotNull null
+            if (cmd.contains("libmagpie.so") && (cmd.contains(nd) || cmd.contains(app.filesDir.absolutePath))) pid else null
+        }.orEmpty()
+    } catch (_: Exception) { emptyList() }
+
+    private fun killGatewayPids() {
+        gatewayPids().forEach { pid ->
+            runCatching { android.os.Process.killProcess(pid) }
+            LogBus.emit("[app] 已结束网关进程 pid=$pid")
+        }
+    }
+
+    /** 读取正在监听的网关注入的版本（GET /，magpie 会返回 {"version":"…"}）。失败返回 null。 */
+    fun gatewayVersion(timeoutMs: Int = 1200): String? = try {
+        java.net.URL("http://127.0.0.1:${settings.state.value.gatewayPort}/").openConnection()
+            .let { it as java.net.HttpURLConnection }.apply {
+                requestMethod = "GET"; connectTimeout = timeoutMs; readTimeout = timeoutMs
+            }.let { c ->
+                try {
+                    if (c.responseCode in 200..299) {
+                        val body = c.inputStream.bufferedReader().use { it.readText() }
+                        Regex("\"version\"[ ]*:[ ]*\"([^\"]+)\"").find(body)?.groupValues?.getOrNull(1)
+                    } else null
+                } finally { c.disconnect() }
+            }
+    } catch (_: Exception) { null }
+
+    /** 探测某个文件能否被 exec（私有目录在 targetSdk>=29 是 noexec，会直接 EACCES）。 */
+    private fun canExec(f: File): Boolean = try {
+        f.setExecutable(true, false)
+        val p = ProcessBuilder(f.absolutePath, "--version").redirectErrorStream(true).start()
+        p.waitFor(3, java.util.concurrent.TimeUnit.SECONDS)
+        runCatching { p.destroy() }
+        true
+    } catch (_: Exception) { false }
+
+    /**
+     * 杀掉「本 App 拉起、但现在不属于当前进程句柄」的孤儿网关（按 /proc cmdline 里的本包路径识别）。
+     * 用途：升级换二进制前清端口；只动我们自己的路径，绝不碰外部 magpie。
+     */
+    fun killOrphanGateways() {
+        try {
+            val nd = File(app.applicationInfo.nativeLibraryDir, "libmagpie.so").absolutePath
+            val myPid = android.os.Process.myPid()
+            File("/proc").listFiles()?.forEach { d ->
+                val pid = d.name.toIntOrNull() ?: return@forEach
+                if (pid == myPid) return@forEach
+                val cmd = runCatching { File(d, "cmdline").readBytes().toString(Charsets.UTF_8).trim('\u0000', ' ') }.getOrNull() ?: return@forEach
+                if (cmd.contains("libmagpie.so") && (cmd.contains(nd) || cmd.contains(app.filesDir.absolutePath))) {
+                    runCatching { android.os.Process.killProcess(pid) }
+                    LogBus.emit("[app] 已清理残留网关进程 pid=$pid（升级前换二进制）")
+                }
+            }
+        } catch (_: Exception) { }
+    }
 
     companion object {
         @Volatile private var INSTANCE: GatewayManager? = null

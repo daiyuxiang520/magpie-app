@@ -1,10 +1,10 @@
 package com.usemagpie.app.ui.settings
 
 import android.app.Application
+import android.net.Uri
+import java.io.File
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.usemagpie.app.core.AlarmScheduler
-import com.usemagpie.app.core.KeepAlive
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.GatewayService
@@ -54,6 +54,22 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     init { refreshKeys() }
 
+    // ---- 网关运行版本（只读展示，SettingsScreen 的「网关版本」行用）----
+    private val _gwVersion = MutableStateFlow<String?>(null)
+    /** 当前运行中网关的版本（GET gatewayPort 读 version）；读不到 = null（展示回退到内置版本）。 */
+    val gwVersion: StateFlow<String?> = _gwVersion.asStateFlow()
+
+    /** 重新读取运行中网关的版本。IO 线程 + runCatching，读不到就回落 null，绝不阻塞/崩。 */
+    fun refreshGatewayVersion() {
+        viewModelScope.launch {
+            _gwVersion.value = withContext(Dispatchers.IO) {
+                runCatching { GatewayManager.get(getApplication()).gatewayVersion() }.getOrNull()
+            }
+        }
+    }
+
+    init { refreshGatewayVersion() }
+
     // ---- 网关（二进制）单独更新 ----
     private val _gwCheck = MutableStateFlow<GatewayUpdater.CheckResult?>(null)
     val gwCheck: StateFlow<GatewayUpdater.CheckResult?> = _gwCheck.asStateFlow()
@@ -99,6 +115,35 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 从本地文件导入网关二进制（SAF 选择；无需代理/联网）。 */
+    fun importGateway(uri: Uri) {
+        viewModelScope.launch {
+            val err = withContext(Dispatchers.IO) {
+                runCatching {
+                    val ctx = getApplication<Application>()
+                    val dir = GatewayUpdater.binDir(ctx)
+                    val tmp = File(dir, "magpie.import")
+                    ctx.contentResolver.openInputStream(uri)?.use { ins ->
+                        tmp.outputStream().use { out -> ins.copyTo(out) }
+                    } ?: return@runCatching "无法读取该文件"
+                    if (tmp.length() < 1024 * 1024) return@runCatching "文件过小（${tmp.length()} 字节），不是网关二进制"
+                    val target = GatewayUpdater.binFile(ctx)
+                    runCatching { target.delete() }
+                    if (!tmp.renameTo(target)) return@runCatching "写入失败"
+                    runCatching { target.setExecutable(true, false) }
+                    val ver = _gwCheck.value?.release?.version?.ifBlank { "imported" } ?: "imported"
+                    File(dir, "version.txt").writeText(ver)
+                    null
+                }.getOrElse { it.message ?: it.javaClass.simpleName }
+            }
+            if (err != null) _gwError.value = err
+            else {
+                _gwError.value = null
+                withContext(Dispatchers.IO) { GatewayManager.get(getApplication()).restart() }
+            }
+        }
+    }
+
     fun revertGateway() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
@@ -116,13 +161,6 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoStart(b: Boolean) = settings.setAutoStart(b)
     fun setAllowLan(b: Boolean) = settings.setAllowLan(b)
 
-    /** 切换省电/响应优先档，并重排闹钟与 Job。 */
-    fun setBatterySaver(b: Boolean) {
-        settings.setBatterySaver(b)
-        val app = getApplication<Application>()
-        AlarmScheduler.schedule(app)
-        KeepAlive.scheduleJob(app)
-    }
     /** 重置面板 key 后必须重启网关，否则运行中的 magpie 仍认旧 key，面板会拒绝登录。 */
     fun regenWeb(): String {
         val k = settings.regenerateWebKey()

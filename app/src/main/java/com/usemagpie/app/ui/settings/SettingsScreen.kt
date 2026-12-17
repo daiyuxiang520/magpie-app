@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -21,6 +22,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.usemagpie.app.MainActivity
+import com.usemagpie.app.BuildConfig
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.GatewayService
 import com.usemagpie.app.ui.theme.UiPrefs
 import kotlinx.coroutines.launch
@@ -51,10 +55,10 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("设置", fontWeight = FontWeight.SemiBold) },
+                title = { Text(stringResource(R.string.settings_title), fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.settings_back))
                     }
                 },
             )
@@ -77,17 +81,17 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
             // ── 端口 ──
             if (shown("ports")) item(key = "ports") {
-                SectionCard(icon = Icons.Default.SettingsEthernet, title = "端口", hint = "改完需重启网关生效") {
+                SectionCard(icon = Icons.Default.SettingsEthernet, title = stringResource(R.string.settings_section_ports), hint = stringResource(R.string.settings_ports_hint)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CompactField(
                             value = panelPort,
                             onChange = { panelPort = it.filter { c -> c.isDigit() } },
-                            label = "面板", modifier = Modifier.weight(1f),
+                            label = stringResource(R.string.settings_label_panel), modifier = Modifier.weight(1f),
                         )
                         CompactField(
                             value = gwPort,
                             onChange = { gwPort = it.filter { c -> c.isDigit() } },
-                            label = "网关", modifier = Modifier.weight(1f),
+                            label = stringResource(R.string.settings_label_gateway), modifier = Modifier.weight(1f),
                         )
                     }
                     Button(
@@ -97,47 +101,39 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                             if (pp != null && gp != null && pp in 1024..65535 && gp in 1024..65535 && pp != gp) {
                                 vm.setPanelPort(pp); vm.setGatewayPort(gp)
                                 GatewayService.start(ctx)
-                                scope.launch { snackbar.showSnackbar("已保存，正在应用新端口") }
+                                scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_port_saved)) }
                             } else {
-                                scope.launch { snackbar.showSnackbar("端口需 1024-65535 且不能相同") }
+                                scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_port_invalid)) }
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(44.dp),
-                    ) { Text("保存并重启网关") }
+                    ) { Text(stringResource(R.string.settings_save_restart_gateway)) }
                 }
             }
 
             // ── 运行 ──
             if (shown("run")) item(key = "run") {
-                SectionCard(icon = Icons.Default.PlayCircleOutline, title = "运行") {
-                    ToggleRow("开机自启", "设备重启后自动拉起网关", s.autoStart) { vm.setAutoStart(it) }
+                SectionCard(icon = Icons.Default.PlayCircleOutline, title = stringResource(R.string.settings_section_run)) {
+                    ToggleRow(stringResource(R.string.settings_auto_start), stringResource(R.string.settings_auto_start_hint), s.autoStart) { vm.setAutoStart(it) }
                     RowDivider()
                     ToggleRow(
-                        "允许局域网访问", "同网段设备可用 http://手机IP:${s.panelPort} 打开面板",
+                        stringResource(R.string.settings_allow_lan), stringResource(R.string.settings_allow_lan_hint, s.panelPort),
                         s.allowLan,
                     ) { vm.setAllowLan(it) }
                     RowDivider()
-                    ToggleRow(
-                        "省电优先",
-                        if (s.batterySaver)
-                            "空闲 10 分钟放锁、闹钟 30 分钟；最坏要等兜底唤醒才响应请求。关掉＝永久持锁、5 分钟闹钟，响应最快但更耗电"
-                        else "已关闭：永久持锁 + 5 分钟精确闹钟，响应最快",
-                        s.batterySaver,
-                    ) { vm.setBatterySaver(it) }
-                    RowDivider()
-                    Text("限额提醒（0 = 不启用）", style = MaterialTheme.typography.labelMedium,
+                    Text(stringResource(R.string.settings_limit_title), style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CompactField(
                             value = dailyReqLimit,
                             onChange = { dailyReqLimit = it.filter { c -> c.isDigit() } },
-                            label = "每日请求上限", modifier = Modifier.weight(1f),
+                            label = stringResource(R.string.settings_daily_req_limit), modifier = Modifier.weight(1f),
                         )
                         CompactField(
                             value = dailyFailLimit,
                             onChange = { dailyFailLimit = it.filter { c -> c.isDigit() } },
-                            label = "每日失败上限", modifier = Modifier.weight(1f),
+                            label = stringResource(R.string.settings_daily_fail_limit), modifier = Modifier.weight(1f),
                         )
                     }
                     Button(
@@ -146,14 +142,14 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                             val fl = dailyFailLimit.toIntOrNull() ?: 0
                             if (rl in 0..1_000_000 && fl in 0..1_000_000) {
                                 vm.setDailyReqLimit(rl); vm.setDailyFailLimit(fl)
-                                scope.launch { snackbar.showSnackbar("限额已保存") }
+                                scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_limits_saved)) }
                             } else {
-                                scope.launch { snackbar.showSnackbar("限额需在 0-1000000 之间") }
+                                scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_limits_invalid)) }
                             }
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(44.dp),
-                    ) { Text("保存限额") }
+                    ) { Text(stringResource(R.string.settings_save_limits)) }
 
                 }
             }
@@ -163,10 +159,10 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
             // ── 外观 ──
             if (shown("appearance")) item(key = "appearance") {
-                SectionCard(icon = Icons.Default.Palette, title = "外观") {
+                SectionCard(icon = Icons.Default.Palette, title = stringResource(R.string.settings_section_appearance)) {
                     ToggleRow(
-                        "跟随系统动态取色",
-                        "Android 12+ 用壁纸取色；关闭时固定 magpie 金色",
+                        stringResource(R.string.settings_dynamic_color),
+                        stringResource(R.string.settings_dynamic_color_hint),
                         dynamicColor,
                     ) { UiPrefs.setDynamicColor(ctx, it) }
                 }
@@ -174,18 +170,18 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
             // ── 访问密钥 ──
             if (shown("webKey")) item(key = "webKey") {
-                SectionCard(icon = Icons.Default.VpnKey, title = "访问密钥") {
+                SectionCard(icon = Icons.Default.VpnKey, title = stringResource(R.string.settings_section_web_key)) {
                     KeyLine(
-                        name = "面板 key",
+                        name = stringResource(R.string.settings_panel_key),
                         value = s.webKey,
-                        onCopy = { copyTo(ctx, s.webKey); scope.launch { snackbar.showSnackbar("已复制面板 key") } },
+                        onCopy = { copyTo(ctx, s.webKey); scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_panel_key_copied)) } },
                         onReset = {
                             val k = vm.regenWeb(); copyTo(ctx, k)
-                            scope.launch { snackbar.showSnackbar("已重置并复制新面板 key") }
+                            scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_panel_key_reset)) }
                         },
                     )
                     Text(
-                        "面板地址 http://127.0.0.1:${s.panelPort}/?k=<面板 key>",
+                        stringResource(R.string.settings_panel_addr, s.panelPort),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = FontFamily.Monospace,
@@ -193,18 +189,18 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "当前 key 末四位 ${s.webKey.takeLast(4)} · 重置后会自动重启网关",
+                        stringResource(R.string.settings_key_last4, s.webKey.takeLast(4)),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     FilledTonalButton(
                         onClick = {
                             copyTo(ctx, "http://127.0.0.1:${s.panelPort}/?k=${s.webKey}")
-                            scope.launch { snackbar.showSnackbar("已复制带 key 的面板地址") }
+                            scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_panel_addr_copied)) }
                         },
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("复制面板地址（含 key）", style = MaterialTheme.typography.labelMedium) }
+                    ) { Text(stringResource(R.string.settings_copy_panel_addr), style = MaterialTheme.typography.labelMedium) }
                 }
             }
 
@@ -222,6 +218,9 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             // ── 网关二进制 ──
             if (shown("gatewayBin")) item(key = "gatewayBin") { GatewayUpdateSection(vm, snackbar, scope) }
 
+            // ── 网关版本（只读展示：运行中/内置）──
+            if (shown("gatewayVer")) item(key = "gatewayVer") { GatewayVersionSection(vm) }
+
             // ── 后台保活 ──
             if (shown("keepAlive")) item(key = "keepAlive") { KeepAliveSection(ctx) }
 
@@ -230,7 +229,7 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
 
             // ── 诊断（崩溃现场） ──
             if (shown("diagnostics")) item(key = "diagnostics") {
-                SectionCard(icon = Icons.Default.Warning, title = "诊断") {
+                SectionCard(icon = Icons.Default.Warning, title = stringResource(R.string.settings_section_diagnostics)) {
                     Row(
                         Modifier.fillMaxWidth()
                             .clickable { nav.navigate(MainActivity.ROUTE_DIAGNOSTICS) }
@@ -238,9 +237,9 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("崩溃记录", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.settings_crash_records), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
-                                "崩溃时自动落盘，可查看 / 复制 / 导出 / 清空",
+                                stringResource(R.string.settings_crash_records_hint),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -280,6 +279,7 @@ private val SETTINGS_GROUPS = listOf(
     SettingsGroup("backup", "配置备份", "导出 / 导入 / 加密", "备份 导出 导入 加密 密码 json"),
     SettingsGroup("version", "版本", "检查更新", "版本 更新 app 升级"),
     SettingsGroup("gatewayBin", "网关二进制", "单独更新 / 回退", "网关 二进制 更新 回退 下载"),
+    SettingsGroup("gatewayVer", "网关版本", "运行中 / 内置（只读）", "网关 版本 version 运行中 内置"),
     SettingsGroup("keepAlive", "后台保活", "自启动白名单", "保活 后台 自启动 白名单 应用详情 守护"),
     SettingsGroup("keepHealth", "保活体检", "悬浮图层 / 电池 / 闹钟 / 通知", "体检 权限 悬浮 图层 电池 优化 精确 闹钟 通知"),
     SettingsGroup("quotaAlert", "额度预警", "账号剩余额度 / 通知阈值", "额度 余额 预警 通知 阈值 剩余 quota 账号"),
@@ -295,7 +295,7 @@ internal fun SearchField(query: String, onChange: (String) -> Unit) {
         singleLine = true,
         placeholder = {
             Text(
-                "搜索设置项",
+                stringResource(R.string.settings_search_placeholder),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -305,7 +305,7 @@ internal fun SearchField(query: String, onChange: (String) -> Unit) {
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onChange("") }, modifier = Modifier.size(40.dp)) {
-                    Icon(Icons.Default.Clear, "清空", Modifier.size(18.dp))
+                    Icon(Icons.Default.Clear, stringResource(R.string.settings_clear), Modifier.size(18.dp))
                 }
             }
         },
@@ -328,14 +328,48 @@ internal fun NoMatchHint(q: String) {
                 modifier = Modifier.size(22.dp),
             )
             Spacer(Modifier.height(8.dp))
-            Text("没有匹配的设置项", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+            Text(stringResource(R.string.settings_no_match), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(4.dp))
             Text(
-                "「$q」没有命中标题或说明，换个词试试",
+                stringResource(R.string.settings_no_match_hint, q),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
+    }
+}
+
+/**
+ * 网关版本（只读）：显示当前**运行中**的网关版本；读不到时回退展示**内置**版本。
+ * 纯展示，不改任何设置；右侧小刷新按钮仅重查一次版本号（IO 线程）。
+ */
+@Composable
+internal fun GatewayVersionSection(vm: SettingsViewModel) {
+    val running by vm.gwVersion.collectAsStateWithLifecycle()
+    val builtin = BuildConfig.GATEWAY_VERSION
+    SectionCard(icon = Icons.Default.Memory, title = stringResource(R.string.settings_gw_version_card)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            val label = if (!running.isNullOrBlank()) stringResource(R.string.settings_gw_version_running, running!!) else stringResource(R.string.settings_gw_version_builtin, builtin)
+            Text(
+                stringResource(R.string.settings_gw_version_label, label),
+                style = MaterialTheme.typography.bodyMedium,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { vm.refreshGatewayVersion() }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Refresh, stringResource(R.string.settings_gw_version_refresh), Modifier.size(16.dp))
+            }
+        }
+        Text(
+            if (!running.isNullOrBlank()) stringResource(R.string.settings_gw_version_detail_running, running!!, builtin) else stringResource(R.string.settings_gw_version_detail_builtin, builtin),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

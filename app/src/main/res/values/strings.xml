@@ -21,4 +21,152 @@
     <string name="backup_import_schema">备份文件版本不支持：%1$s</string>
     <string name="backup_import_parse">备份文件解析失败：%1$s</string>
     <string name="backup_import_io">读取文件失败：%1$s</string>
+
+    <!-- 通用 -->
+    <string name="common_collapse">收起</string>
+    <string name="common_expand">展开</string>
+    <string name="common_hide">隐藏</string>
+    <string name="common_show">显示</string>
+
+    <!-- 首页：顶栏 / 检查更新反馈 -->
+    <string name="home_check_update">检查更新</string>
+    <string name="home_settings">设置</string>
+    <string name="home_update_found">发现新版本 %1$s</string>
+    <string name="home_update_check_failed">检查更新失败：%1$s</string>
+    <string name="home_update_latest">已是最新版本（v%1$s）</string>
+
+    <!-- 首页：网关状态卡 -->
+    <string name="home_status_loading">正在读取网关状态</string>
+    <string name="home_status_running">网关运行中</string>
+    <string name="home_status_stopped">网关已停止</string>
+    <string name="home_status_first_probe">首次探测端口，约 1 秒</string>
+    <string name="home_running_for">已运行 %1$s</string>
+    <string name="home_status_start_hint">点下方「启动」拉起网关</string>
+    <string name="home_probe_panel">面板</string>
+    <string name="home_probe_gateway">网关</string>
+    <string name="home_today_requests">今日请求</string>
+    <string name="home_today_failed">失败</string>
+    <string name="home_view_details">查看明细</string>
+    <string name="home_restart_gateway">重启网关</string>
+    <string name="home_view_log">查看日志</string>
+    <string name="home_check_settings">检查设置</string>
+
+    <!-- 首页：启停按钮 -->
+    <string name="home_action_stop">停止</string>
+    <string name="home_action_start">启动</string>
+    <string name="home_action_restart">重启</string>
+
+    <!-- 首页：功能入口卡 -->
+    <string name="home_section_data">数据</string>
+    <string name="home_section_tools">工具</string>
+    <string name="home_nav_accounts">账号额度</string>
+    <string name="home_nav_accounts_sub">哪个账号快用完</string>
+    <string name="home_nav_forecast">用量预测</string>
+    <string name="home_nav_forecast_sub">这月会用多少</string>
+    <string name="home_nav_compare">模型对比</string>
+    <string name="home_nav_compare_sub">哪条上游更稳</string>
+    <string name="home_nav_panel">面板</string>
+    <string name="home_nav_panel_sub">网关、密钥、配置</string>
+    <string name="home_nav_full_panel">完整面板</string>
+    <string name="home_nav_full_panel_sub">WebView 版控制台：全部功能</string>
+    <string name="home_nav_providers">供应商</string>
+    <string name="home_providers_connected">已接入 %1$d 个上游</string>
+    <string name="home_providers_manage">管理上游 API Key</string>
+    <string name="home_nav_plugins">插件</string>
+    <string name="home_nav_plugins_sub">安装前看清来源与风险</string>
+    <string name="home_nav_route_policy">路由策略</string>
+    <string name="home_nav_route_policy_sub">哪个模型走哪条上游</string>
+    <string name="home_nav_usage">用量</string>
+    <string name="home_nav_usage_sub">请求数、tokens 与每日趋势</string>
+    <string name="home_nav_log">日志</string>
+    <string name="home_nav_log_sub">网关实时输出</string>
+
+    <!-- 首页：Agent 接入卡 -->
+    <string name="gateway_agent_title">Agent 接入</string>
+    <string name="gateway_copy_key">复制密钥</string>
+    <string name="gateway_copy_base_url">复制接入地址</string>
+    <string name="gateway_clients_hint">任何兼容 OpenAI 接口的客户端都能接入：Claude Code、Codex、Cursor、Cline、Chatbox 等</string>
+    <string name="gateway_examples_title">接入示例</string>
+    <string name="gateway_examples_collapse">收起示例</string>
+    <string name="gateway_examples_expand">展开示例</string>
+    <string name="gateway_example_dshgo_how">Base URL 填上面的地址，API Key 填网关密钥</string>
+    <string name="gateway_example_claude_how">ANTHROPIC_BASE_URL = 地址\nANTHROPIC_AUTH_TOKEN = 网关密钥</string>
+    <string name="gateway_example_codex_how">Base URL + API Key 两栏分别填地址和密钥</string>
+    <string name="gateway_example_chatbox_name">Chatbox 等桌面客户端</string>
+    <string name="gateway_example_chatbox_how">API 地址选 OpenAI 兼容，填地址 + 密钥</string>
+
+    <!-- 首页：更新卡 -->
+    <string name="home_update_version_line">版本 %1$s → 新版 %2$s%3$s</string>
+    <string name="home_update_expand_all">展开全部</string>
+    <string name="home_downloading">正在下载更新包 %1$d%%</string>
+    <string name="home_update_downloading">下载中…</string>
+    <string name="home_update_now">立即更新</string>
+    <string name="home_update_later">以后再说</string>
+    <string name="home_update_done">已下载完成并校验通过，正在唤起系统安装器…</string>
+
+    <!-- 插件中心：权限与风险 -->
+    <string name="plugin_permissions_title">插件权限与风险</string>
+    <string name="plugin_permissions_can_config">可读写网关配置</string>
+    <string name="plugin_permissions_can_network">可访问网络</string>
+    <string name="plugin_permissions_can_credentials">可能读取登录凭证或账号</string>
+    <string name="plugin_permissions_can_tools">可在网关内执行工具</string>
+    <string name="plugin_permissions_warning">来源不明或要账号的插件先用小号试</string>
+
+    <!-- i18n 收尾：Home 时长/下载错误/占位（非 composable 用 AppStrings.g） -->
+    <string name="home_duration_just_now">刚刚</string>
+    <string name="home_duration_days_hours">%1$d天 %2$d小时</string>
+    <string name="home_duration_hours_minutes">%1$d小时 %2$d分</string>
+    <string name="home_duration_minutes_seconds">%1$d分 %2$d秒</string>
+    <string name="home_duration_seconds">%1$d秒</string>
+    <string name="home_duration_short_days_hours">%1$d天%2$d时</string>
+    <string name="home_duration_short_hours_minutes">%1$d时%2$d分</string>
+    <string name="home_duration_short_minutes_seconds">%1$d分%2$d秒</string>
+    <string name="home_duration_short_seconds">%1$d秒</string>
+    <string name="home_phone_ip_placeholder">&lt;手机IP&gt;</string>
+    <string name="home_error_install_permission">首次安装需要在系统里允许「安装未知应用」，授权后回到本页再点一次「立即更新」</string>
+    <string name="home_error_no_apk_url">更新源没有给出 apkUrl，无法下载</string>
+    <string name="home_error_installer">唤起系统安装器失败：%1$s</string>
+    <string name="home_error_download">下载失败</string>
+
+    <!-- 首启保活提示弹窗 / 本地导入网关 -->
+    <string name="settings_keep_prompt_title">后台保活还没配好</string>
+    <string name="settings_keep_prompt_body">不处理的话，挂后台过一会就会被系统断掉。</string>
+    <string name="settings_keep_prompt_go_settings">去设置</string>
+    <string name="settings_keep_prompt_dismiss">知道了</string>
+    <string name="settings_gw_import_local">从本地文件导入网关（无需代理）</string>
+
+    <!-- 首启保活体检项（KeepAlive.pendingKeepIssues → AppStrings.g 取串） -->
+    <string name="settings_keep_issue_battery">未忽略电池优化（电池→magpie→不限制）</string>
+    <string name="settings_keep_issue_freezer">ColorOS 冻结器开着（后台会被冻住）</string>
+    <string name="settings_keep_issue_freezer_grant">未授权自动关冻结器：Shizuku/adb 执行 pm grant com.usemagpie.app android.permission.WRITE_SECURE_SETTINGS</string>
+    <string name="settings_keep_issue_exact">未允许精确闹钟（被杀后恢复会延迟）</string>
+    <string name="settings_keep_issue_notify">通知被关（常驻通知不显示）</string>
+    <string name="settings_keep_issue_unknown">未知/不适用</string>
+    <string name="usage_failures_analysis_title">失败分析</string>
+    <string name="usage_fail_499_title">客户端/代理取消</string>
+    <string name="usage_fail_499_hint">请求太久被取消，多半上游太慢；可缩短请求或换更快的供应商</string>
+    <string name="usage_fail_5xx_title">上游网关错误</string>
+    <string name="usage_fail_5xx_hint">供应商不稳定，换供应商/模型重试</string>
+    <string name="usage_fail_400_title">请求参数被上游拒绝</string>
+    <string name="usage_fail_400_hint">模型名或参数不兼容，换模型或调低 effort</string>
+    <string name="usage_fail_429_title">被限流</string>
+    <string name="usage_fail_429_hint">降低频率或换 key</string>
+    <string name="usage_fail_401_title">鉴权失败</string>
+    <string name="usage_fail_401_hint">key 失效或额度用尽</string>
+    <string name="usage_fail_other_title">其他错误</string>
+    <string name="usage_fail_other_hint">看具体条目与日志</string>
+    <string name="settings_keep_fix_battery">忽略电池优化</string>
+    <string name="settings_keep_fix_exact">允许精确闹钟</string>
+    <string name="settings_keep_fix_notify">开启通知权限</string>
+    <string name="settings_keep_fix_overlay">开启悬浮窗权限</string>
+    <string name="settings_keep_health_all_ok">体检通过：全部就绪</string>
+    <string name="settings_keep_health_pending">体检待处理：%1$d 项</string>
+    <string name="settings_keep_health_run">一键体检</string>
+    <string name="settings_gw_version_card">网关版本</string>
+    <string name="settings_gw_version_label">网关版本：%1$s</string>
+    <string name="settings_gw_version_running">v%1$s（运行中）</string>
+    <string name="settings_gw_version_builtin">v%1$s（内置）</string>
+    <string name="settings_gw_version_refresh">刷新版本</string>
+    <string name="settings_gw_version_detail_running">运行中 v%1$s · 内置 v%2$s</string>
+    <string name="settings_gw_version_detail_builtin">内置 v%1$s</string>
 </resources>

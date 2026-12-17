@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 面板原生页：通用 -->
+    <string name="panel_cd_back">返回</string>
+    <string name="panel_cd_refresh">刷新</string>
+    <string name="panel_retry">重试</string>
+    <string name="panel_cancel">取消</string>
+    <string name="panel_delete">删除</string>
+    <string name="panel_ok">好</string>
+    <string name="panel_save">保存</string>
+    <string name="panel_name">名称</string>
+    <string name="panel_cd_actions">操作</string>
+    <string name="panel_status_disabled">已停用</string>
+    <string name="panel_status_ready">就绪</string>
+    <string name="panel_status_not_ready">未就绪</string>
+    <string name="panel_no_host">（无地址）</string>
+    <string name="panel_addr_label">地址</string>
+    <string name="panel_preset_label">预设</string>
+    <string name="panel_billing_label">计费</string>
+    <string name="panel_billing_suffix">计费 %1$s</string>
+    <string name="panel_direct_suffix">本机直连</string>
+    <string name="panel_badge_off">停用</string>
+    <string name="panel_read_failed">读取失败</string>
+    <string name="panel_cd_up">上移</string>
+    <string name="panel_cd_down">下移</string>
+
+    <!-- 面板概览 -->
+    <string name="panel_title">面板</string>
+    <string name="panel_sub_connecting">正在连接</string>
+    <string name="panel_sub_refreshing">模型列表刷新中</string>
+    <string name="panel_sub_cached">缓存数据 · 点击刷新更新</string>
+    <string name="panel_sub_local_running">本地服务 · 运行中</string>
+    <string name="panel_loading_status">读取面板状态…</string>
+    <string name="panel_agents_title">接入的 Agent（%1$d）</string>
+    <string name="panel_active_title">活跃请求方</string>
+    <string name="panel_recent_title">最近请求</string>
+    <string name="panel_btn_quota">额度</string>
+    <string name="panel_btn_forecast">预测</string>
+    <string name="panel_btn_compare">对比</string>
+    <string name="panel_btn_keys">密钥</string>
+    <string name="panel_btn_providers">供应商</string>
+    <string name="panel_btn_all_features">全部功能</string>
+    <string name="panel_summary_served">服务模型</string>
+    <string name="panel_summary_active_clients">活跃客户端</string>
+    <string name="panel_today_title">今日用量</string>
+    <string name="panel_today_no_req">还没有请求</string>
+    <string name="panel_today_req">请求</string>
+    <string name="panel_today_fail">失败</string>
+    <string name="panel_today_in">入</string>
+    <string name="panel_today_out">出</string>
+    <string name="panel_today_last_error">最近错误 %1$s %2$d · 失败率 %3$s%%</string>
+    <string name="panel_today_fail_rate">失败率 %1$s%%</string>
+    <string name="panel_recent_empty">还没有请求记录</string>
+    <string name="panel_recent_collapse">收起</string>
+    <string name="panel_recent_expand_all">展开全部 %1$d 条</string>
+    <string name="panel_active_empty">最近还没有客户端请求过</string>
+    <string name="panel_active_count">%1$d 次</string>
+    <string name="panel_agent_wired">已接入</string>
+    <string name="panel_agent_cli_missing">CLI 未安装</string>
+    <string name="panel_agent_not_wired">未接入 · %1$s</string>
+    <string name="panel_agent_stale">残留进程 %1$d</string>
+    <string name="panel_agent_models">模型 %1$d</string>
+    <string name="panel_agent_model_count">%1$d 模型</string>
+    <string name="panel_agent_disconnect">断开接入</string>
+    <string name="panel_agent_connect">接入 magpie</string>
+    <string name="panel_agent_copy_cmd">复制启动命令</string>
+    <string name="panel_agent_reapply">重写配置（reapply）</string>
+    <string name="panel_error_title">面板状态读取失败</string>
+    <string name="panel_error_open_web">用 WebView 面板</string>
+
+    <!-- 账号额度 -->
+    <string name="panel_accounts_title">账号额度</string>
+    <string name="panel_accounts_export_cd">导出 CSV</string>
+    <string name="panel_accounts_loading">读取账号额度…</string>
+    <string name="panel_accounts_no_endpoint_title">当前 magpie 版本没有额度接口</string>
+    <string name="panel_accounts_no_endpoint_desc">这个版本的 magpie 还没有 /api/usage/quotas 接口，升级后再来看。</string>
+    <string name="panel_accounts_empty_title">没有可显示的账号额度</string>
+    <string name="panel_accounts_empty_desc">额度来自各供应商账号，需在面板里接入账号后才有。</string>
+    <string name="panel_accounts_footer">数据与完整面板同一份（/api/usage/quotas），只读不改任何东西。</string>
+    <string name="panel_accounts_error_title">额度读取失败</string>
+    <string name="panel_filter_all">全部</string>
+    <string name="panel_filter_near_limit">快用完</string>
+    <string name="panel_filter_error">有错误</string>
+    <string name="panel_filter_empty_title">筛选后为空</string>
+    <string name="panel_filter_empty_desc">点「全部」查看所有账号。</string>
+
+    <!-- 用量预测 -->
+    <string name="panel_forecast_title">用量预测</string>
+    <string name="panel_forecast_sub">按最近速度估算 · 本地 usage.jsonl</string>
+    <string name="panel_forecast_loading">统计 usage.jsonl…</string>
+    <string name="panel_forecast_failed">用量统计失败</string>
+    <string name="panel_forecast_mode_title">预测口径</string>
+    <string name="panel_forecast_mode_24h">近 24h 速率</string>
+    <string name="panel_forecast_mode_7d">近 7 天日均</string>
+    <string name="panel_forecast_today_req">今日请求</string>
+    <string name="panel_forecast_today_req_caption">成功 %1$s · 失败 %2$s</string>
+    <string name="panel_forecast_month_est">本月预计</string>
+    <string name="panel_forecast_month_value">~%1$s</string>
+    <string name="panel_forecast_month_caption">±25%%：%1$s ~ %2$s</string>
+    <string name="panel_forecast_limit_title">距每日上限</string>
+    <string name="panel_forecast_limit_none">未设置每日上限</string>
+    <string name="panel_forecast_limit_none_caption">可在设置里开启「每日请求上限」，这里会算还剩多少请求 / 多少小时到上限</string>
+    <string name="panel_forecast_limit_reached">已达每日上限</string>
+    <string name="panel_forecast_limit_reached_caption">今日 %1$s / %2$s 请求</string>
+    <string name="panel_forecast_limit_remain">剩 %1$s 请求</string>
+    <string name="panel_forecast_hours_to_limit">约 %1$s到上限</string>
+    <string name="panel_forecast_rate_insufficient">当前口径速率不足，暂无法估算小时</string>
+    <string name="panel_forecast_limit_caption">每日上限 %1$s · %2$s</string>
+    <string name="panel_forecast_week_title">近 7 天每日请求</string>
+    <string name="panel_forecast_detail_title">今日明细</string>
+    <string name="panel_forecast_ok">成功</string>
+    <string name="panel_forecast_fail">失败</string>
+    <string name="panel_forecast_per_hour">平均/小时</string>
+    <string name="panel_forecast_detail_line">近 7 天日均 ≈ %1$s 请求/天 · 今日已过 %2$s</string>
+    <string name="panel_forecast_notes_title">口径说明</string>
+    <string name="panel_forecast_note_rate">今日速率 = 今日请求 ÷ 今日已过 %1$s（不足半小时按 0.5 小时算）</string>
+    <string name="panel_forecast_note_day7">近 7 天日均 ≈ %1$s 请求/天（今天按已过时长折算成整天后再平均）</string>
+    <string name="panel_forecast_note_month_7d">本月预计 ≈ 近 7 天日均 × 本月天数，给出 ±25％ 区间</string>
+    <string name="panel_forecast_note_limit_7d">距每日上限 = max(0, 每日上限 − 今日请求)，剩余小时 = 剩余请求 ÷ (近 7 天日均 ÷ 24)</string>
+    <string name="panel_forecast_note_month_24h">本月预计 ≈ 今日近 24h 速率 × 24 × 本月天数，给出 ±25％ 区间</string>
+    <string name="panel_forecast_note_limit_24h">距每日上限 = max(0, 每日上限 − 今日请求)，剩余小时 = 剩余请求 ÷ 今日速率</string>
+    <string name="panel_forecast_footer">数据来自本机 usage.jsonl；不含价格，只按请求数估算。预测按最近速度估算，仅供参照。</string>
+
+    <!-- 网关密钥 -->
+    <string name="panel_keys_title">网关密钥</string>
+    <string name="panel_keys_sub">%1$d 把 · 与完整面板同一份数据</string>
+    <string name="panel_keys_loading">读取密钥列表…</string>
+    <string name="panel_keys_failed">密钥列表读取失败</string>
+    <string name="panel_keys_add_cd">新增密钥</string>
+    <string name="panel_keys_secret_copied">新密钥已复制到剪贴板，只在本次展示：</string>
+    <string name="panel_keys_rename_title">重命名密钥</string>
+    <string name="panel_keys_add_title">新增密钥</string>
+    <string name="panel_keys_add_hint">创建后会显示一次明文密钥，务必当场复制保存。</string>
+    <string name="panel_keys_creating">创建中…</string>
+    <string name="panel_keys_create">创建</string>
+    <string name="panel_keys_delete_title">删除密钥</string>
+    <string name="panel_keys_delete_msg">将删除「%1$s」。用这把密钥的客户端会立刻失效。此操作不可撤销。</string>
+    <string name="panel_keys_badge_lan">LAN 默认</string>
+    <string name="panel_keys_models_all">不限模型</string>
+    <string name="panel_keys_models_limited">限 %1$d 个模型</string>
+    <string name="panel_keys_menu_rename">重命名</string>
+    <string name="panel_keys_menu_enable">启用</string>
+    <string name="panel_keys_menu_disable">停用</string>
+    <string name="panel_keys_menu_rotate">轮换密钥</string>
+
+    <!-- 供应商 -->
+    <string name="panel_providers_title">供应商</string>
+    <string name="panel_providers_sub">%1$d 个上游 · 点一行管理</string>
+    <string name="panel_providers_loading">读取供应商…</string>
+    <string name="panel_providers_failed">供应商读取失败</string>
+    <string name="panel_providers_hint">点一行可启用/停用、连通性测试、删除；新增供应商与改名称/Key/地址请进「完整面板」。上游顺序在「路由策略」里调。</string>
+    <string name="panel_providers_placeholder_title">未选择供应商</string>
+    <string name="panel_providers_placeholder_desc">从左侧列表点一个供应商，在这里启用/停用、做连通性测试或删除。</string>
+
+    <!-- 供应商：编辑 / 详情 -->
+    <string name="panel_provider_enable">启用该供应商</string>
+    <string name="panel_provider_disable">停用该供应商</string>
+    <string name="panel_provider_testing">测试中…</string>
+    <string name="panel_provider_processing">处理中…</string>
+    <string name="panel_provider_test">连通性测试</string>
+    <string name="panel_provider_delete">删除该供应商</string>
+    <string name="panel_provider_no_result">没有返回结果。</string>
+    <string name="panel_provider_edit_footer">改名、改 API Key、改地址、新增供应商：这些需要完整 supplier 表单（预设字段很多），请在「完整面板 → 供应商」里改。本页只管启用/停用、连通性测试和删除。</string>
+    <string name="panel_provider_delete_title">删除供应商</string>
+    <string name="panel_provider_delete_msg">将删除「%1$s」的配置。使用它模型的 Agents 可能会切到别的供应商或默认模型。此操作不可撤销。</string>
+
+    <!-- 路由策略 -->
+    <string name="panel_route_title">路由策略</string>
+    <string name="panel_route_sub">顺序 = 上游尝试优先级</string>
+    <string name="panel_route_loading">读取供应商顺序…</string>
+    <string name="panel_route_hint">靠前的供应商会先被尝试；前面失败或额度用尽才往后找。停用的供应商仍保留配置，但不参与排序与派发。</string>
+
+    <!-- Quota 区（收尾） -->
+    <string name="panel_quota_no_balance_info">无余额信息</string>
+    <string name="panel_quota_unknown_account">未知账号</string>
+    <string name="panel_quota_kind_subscription">订阅</string>
+    <string name="panel_quota_kind_plan">套餐</string>
+    <string name="panel_quota_kind_balance">余额</string>
+    <string name="panel_quota_wallet_remaining">%1$s%2$s 剩余</string>
+    <string name="panel_quota_date_pattern">M月d日 HH:mm</string>
+    <string name="panel_quota_reset_soon">即将重置</string>
+    <string name="panel_quota_reset_minutes">%1$d 分钟后重置</string>
+    <string name="panel_quota_reset_hours">%1$d 小时后重置</string>
+    <string name="panel_quota_reset_days">%1$d 天后重置</string>
+    <string name="panel_quota_counts_total">%1$d 账号</string>
+    <string name="panel_quota_counts_ok">%1$d 正常</string>
+    <string name="panel_quota_counts_warn">%1$d 紧张</string>
+    <string name="panel_quota_counts_failed">%1$d 失败</string>
+    <string name="panel_quota_counts_info">%1$d 无信息</string>
+    <string name="panel_quota_expand_all">展开全部</string>
+    <string name="panel_quota_last_read">上次读取 %1$s</string>
+    <string name="panel_quota_window">窗口</string>
+    <string name="panel_quota_unlimited">不限量</string>
+    <string name="panel_quota_used">已用 %1$s</string>
+    <string name="panel_quota_runs_out">额度将耗尽于 %1$s</string>
+    <string name="panel_quota_loading">加载中</string>
+    <string name="panel_quota_used_up">已用完</string>
+    <string name="panel_quota_status_ok">正常</string>
+    <string name="panel_quota_group_title">%1$d 个账号%2$s</string>
+    <string name="panel_quota_collapse_accounts">收起账号列表</string>
+    <string name="panel_quota_expand_accounts">展开 %1$d 个账号</string>
+    <string name="panel_quota_balance_shared">余额 %1$s（账号共用，不重复计）</string>
+    <string name="panel_quota_balance">余额 %1$s</string>
+    <string name="panel_quota_keys_with_balance">%1$d 个 key · 账号余额 %2$s</string>
+    <string name="panel_quota_keys">%1$d 个 key</string>
+    <string name="panel_quota_trend_days">近 %1$d 天</string>
+    <string name="panel_quota_trend_to_now">→ 今</string>
+    <string name="panel_quota_light_hint">当前为轻量包 · 不含 JS 插件运行时，已为你关闭插件宿主（避免反复下载 bun 失败）；插件类供应商的额度读不出来，需要插件功能请装标准包</string>
+    <string name="panel_quota_got_it">知道了</string>
+
+    <!-- 时长 / 相对时间 -->
+    <string name="panel_dur_minutes">%1$s 分钟</string>
+    <string name="panel_dur_hours">%1$s 小时</string>
+    <string name="panel_dur_days">%1$s 天</string>
+    <string name="panel_ago_just_now">刚刚</string>
+    <string name="panel_ago_minutes">%1$d分前</string>
+    <string name="panel_ago_hours">%1$d小时前</string>
+    <string name="panel_ago_days">%1$d天前</string>
+
+    <!-- Keys / Provider / Route / Accounts 回调文案（收尾） -->
+    <string name="panel_keys_rotate_title">密钥已轮换</string>
+    <string name="panel_keys_created_title">已创建密钥</string>
+    <string name="panel_keys_toast_copied">已复制新密钥</string>
+    <string name="panel_keys_toast_add_failed">新增失败：%1$s</string>
+    <string name="panel_keys_toast_delete_failed">删除失败：%1$s</string>
+    <string name="panel_provider_err_no_id">没有指定供应商。请从「供应商」列表点进来；新增供应商请用完整面板。</string>
+    <string name="panel_provider_err_not_found">找不到这个供应商（可能已被删除）。</string>
+    <string name="panel_provider_toast_enabled">已启用</string>
+    <string name="panel_provider_toast_action_failed">操作失败：%1$s</string>
+    <string name="panel_provider_toast_deleted">已删除</string>
+    <string name="panel_provider_toast_delete_failed">删除失败：%1$s</string>
+    <string name="panel_provider_queued">排队：%1$s</string>
+    <string name="panel_route_toast_save_failed">保存失败：%1$s</string>
+    <string name="panel_accounts_toast_exported">已导出 %1$d 行</string>
+    <string name="panel_accounts_toast_export_failed">导出失败</string>
+    <string name="panel_accounts_toast_refresh_failed">刷新失败：%1$s</string>
+    <string name="panel_unknown_error">未知错误</string>
+
+    <!-- 原生 WebView 面板页（PanelScreen） -->
+    <string name="panel_webview_title">magpie 面板</string>
+    <string name="panel_webview_subtitle">本地服务</string>
+    <string name="panel_webview_back">网页后退</string>
+    <string name="panel_webview_connect_failed">无法连接网关面板</string>
+    <string name="panel_webview_no_response">面板没有响应</string>
+    <string name="panel_webview_no_response_hint">确认网关在运行（首页状态卡），或到设置里改面板端口。</string>
+    <string name="panel_webview_home">回首页</string>
+    <string name="panel_webview_external_title">外部链接</string>
+    <string name="panel_webview_external_msg">%1$s\n\n会留在 App 内打开（不跳浏览器）。</string>
+    <string name="panel_webview_external_ok">留在 App 内打开</string>
+    <string name="panel_webview_unsupported">App 内不支持该链接：%1$s</string>
+</resources>

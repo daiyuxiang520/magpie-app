@@ -18,11 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.usemagpie.app.R
 import com.usemagpie.app.core.Usage
 
 /*
@@ -54,14 +56,14 @@ internal fun DayTable(all: List<Usage.DayAgg>) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "按天明细",
+                    stringResource(R.string.usage_day_table_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "${rows.size} 天 · ${totalReq} 次",
+                    stringResource(R.string.usage_day_table_summary, rows.size, totalReq),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -69,8 +71,8 @@ internal fun DayTable(all: List<Usage.DayAgg>) {
             }
             Spacer(Modifier.height(8.dp))
             TableRow(
-                day = "日期", req = "请求", ok = "成功", fail = "失败",
-                inTok = "入tok", outTok = "出tok",
+                day = stringResource(R.string.usage_col_day), req = stringResource(R.string.usage_col_req), ok = stringResource(R.string.usage_col_ok), fail = stringResource(R.string.usage_col_fail),
+                inTok = stringResource(R.string.usage_col_in_tok), outTok = stringResource(R.string.usage_col_out_tok),
                 header = true, danger = false,
             )
             Box(

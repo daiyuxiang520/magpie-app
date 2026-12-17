@@ -5,9 +5,9 @@ import android.content.Context
 import android.content.Intent
 
 /**
- * 定时探活。核心原则：**前台服务还活着时，这次唤醒就是纯浪费** —— 服务内的 10s 看门狗
- * 已经每 10 秒检查一次子进程，闹钟再做 probe/重启是重复劳动，而且在 Doze 下把
- * 系统从 suspend 里拽起来一次。
+ * 定时探活。核心原则：**前台服务还活着时，这次唤醒就是纯浪费** —— 服务内的看门狗
+ * （响应优先 15s / 省电 30s）已经在查子进程，闹钟再做 probe/重启是重复劳动，而且在 Doze 下
+ * 把系统从 suspend 里拽起来一次。注意：本类的探活已改为 goAsync + 后台线程，不在主线程阻塞。
  *
  * 现在的分支（按优先级）：
  *  1) ACTION_QUICK（一次性补拉，onTaskRemoved / onDestroy 触发）：才真正做 revive。
@@ -20,15 +20,50 @@ import android.content.Intent
 class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
+        // 用户主动停止后，残留的旧闹钟不应再拉起网关（跨进程持久化标记，见 KeepAlive）。
+        // 这条守卫在 goAsync 之前快速判完，连后台线程都不用起。
+        if (KeepAlive.isUserStopped(context)) {
+            LogBus.emit("[app] 定时探活：用户已主动停止网关，跳过")
+            return
+        }
         val quick = intent?.action == ACTION_QUICK
+        val app = context.applicationContext
+        // 探活里有回环 socket / HTTP（最坏几秒）。全部丢到后台线程，主线程只负责
+        // 拿 goAsync 的 PendingResult 就返回；无论哪个分支都必须 finish()，否则
+        // 系统会判定广播未处理完（10s 内不 finish → ANR / 进程被回收）。
+        val pending = goAsync()
+        Thread({
+            try {
+                handleRevive(app, quick)
+            } catch (e: Exception) {
+                // 探活/拉起中的任何异常都不能让广播进程崩；留痕便于排查。
+                LogBus.emit("[app] 定时探活异常: ${e.javaClass.simpleName}: ${e.message}")
+            } finally {
+                runCatching { pending.finish() }
+            }
+        }, "magpie-alarm-revive").apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** 真正的探活/拉起/续闹钟逻辑（后台线程执行）。语义与原主线程版本逐分支一致。 */
+    private fun handleRevive(context: Context, quick: Boolean) {
         val gm = GatewayManager.get(context)
 
         if (quick) {
-            if (gm.isProcessAlive()) { gm.refreshUptime(); AlarmScheduler.schedule(context); return }
+            if (gm.isProcessAlive()) {
+                gm.refreshUptime()
+                AlarmScheduler.schedule(context)
+                return
+            }
             // 端口在线且认我们的 key 才算健康；被外部 magpie 占用（不认本机 key）不当健康，
             // 避免每次开机新 key 的旧 URL 失效还被误判为「网关正常」。
-            if (gm.probePanel(PROBE_MS) && gm.panelAcceptsOurKey(PROBE_MS)) { gm.refreshUptime(); AlarmScheduler.schedule(context); return }
-            if (gm.probePanel(PROBE_MS)) LogBus.emit("[app] 快速补拉：端口被外部实例占用（不认本机 key），无法接管")
+            if (gm.probePanel(PROBE_MS) && gm.panelKeyStatus(PROBE_MS) != GatewayManager.KeyProbe.REJECTED) {
+                gm.refreshUptime()
+                AlarmScheduler.schedule(context)
+                return
+            }
+            if (gm.probePanel(PROBE_MS)) {
+                LogBus.emit("[app] 快速补拉：端口被外部实例占用（不认本机 key），无法接管")
+            }
             LogBus.emit("[app] 快速补拉：网关未运行，重新拉起")
             GatewayService.start(context)
             AlarmScheduler.schedule(context)
@@ -46,7 +81,7 @@ class AlarmReceiver : BroadcastReceiver() {
         //    必须「端口在线 且 认本机 key」才算健康：外部 magpie 占端口时不认我们的 key，
         //    若在这里当作健康，就会掩盖「开机后 URL 变化」的根因（外部实例每次换新 key）。
         if (gm.probePanel(PROBE_MS)) {
-            if (gm.panelAcceptsOurKey(PROBE_MS)) {
+            if (gm.panelKeyStatus(PROBE_MS) != GatewayManager.KeyProbe.REJECTED) {
                 gm.refreshUptime()
                 AlarmScheduler.schedule(context)
                 return

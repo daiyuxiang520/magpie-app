@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.QuotaApi
 import com.usemagpie.app.core.QuotaHistory
 import com.usemagpie.app.core.Settings
@@ -68,7 +70,7 @@ internal fun isNoQuotaInfo(lower: String): Boolean =
 
 /** 聚合卡标题/徽章文案：区分「无余额信息」与「读取失败」。 */
 internal fun errorLabel(errorText: String): String =
-    if (isNoQuotaInfo(errorText.lowercase(Locale.ROOT))) "无余额信息" else "读取失败"
+    if (isNoQuotaInfo(errorText.lowercase(Locale.ROOT))) AppStrings.g(R.string.panel_quota_no_balance_info).ifBlank { "无余额信息" } else AppStrings.g(R.string.panel_read_failed).ifBlank { "读取失败" }
 
 /**
  * 所有「需要以聚合卡展示」的账号：真正读失败 + 无余额信息提示。
@@ -120,11 +122,11 @@ internal fun countsOf(list: List<QuotaApi.Quota>, pct: Int): Counts {
 /** 顶部副标题：0 的档位不占地方，小屏也不会被截断。 */
 internal fun countsLine(total: Int, c: Counts): String {
     val parts = ArrayList<String>(5)
-    parts.add("$total 账号")
-    parts.add("${c.ok} 正常")
-    if (c.warn > 0) parts.add("${c.warn} 紧张")
-    if (c.failed > 0) parts.add("${c.failed} 失败")
-    if (c.info > 0) parts.add("${c.info} 无信息")
+    parts.add(AppStrings.g(R.string.panel_quota_counts_total, total).ifBlank { "$total 账号" })
+    parts.add(AppStrings.g(R.string.panel_quota_counts_ok, c.ok).ifBlank { "${c.ok} 正常" })
+    if (c.warn > 0) parts.add(AppStrings.g(R.string.panel_quota_counts_warn, c.warn).ifBlank { "${c.warn} 紧张" })
+    if (c.failed > 0) parts.add(AppStrings.g(R.string.panel_quota_counts_failed, c.failed).ifBlank { "${c.failed} 失败" })
+    if (c.info > 0) parts.add(AppStrings.g(R.string.panel_quota_counts_info, c.info).ifBlank { "${c.info} 无信息" })
     return parts.joinToString(" · ")
 }
 

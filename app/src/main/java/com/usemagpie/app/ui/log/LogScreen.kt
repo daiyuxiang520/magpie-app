@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import kotlinx.coroutines.launch
 
 // 终端底色与文字色固定（不随明暗主题变），保证日志块在两种主题下都是同一套对比度。
@@ -127,10 +130,10 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
         scope.launch {
             val n = vm.exportTo(uri, snapshot)
             val msg = when {
-                n < 0 -> "导出失败"
-                n == 0 -> "没有可导出的日志"
-                wasFiltered -> "已导出筛选后的 $n 行"
-                else -> "已导出 $n 行日志"
+                n < 0 -> AppStrings.g(R.string.usage_export_failed)
+                n == 0 -> AppStrings.g(R.string.usage_log_export_empty)
+                wasFiltered -> AppStrings.g(R.string.usage_log_export_done_filtered, n)
+                else -> AppStrings.g(R.string.usage_log_export_done, n)
             }
             Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
         }
@@ -153,10 +156,10 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("日志") },
+                title = { Text(stringResource(R.string.usage_log_title)) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.usage_common_back))
                     }
                 },
                 actions = {
@@ -166,9 +169,9 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                         onClick = { exportLauncher.launch(vm.logFileName()) },
                         enabled = shown.isNotEmpty(),
                     ) {
-                        Icon(Icons.Default.FileDownload, if (filtering) "导出筛选结果" else "导出日志")
+                        Icon(Icons.Default.FileDownload, stringResource(if (filtering) R.string.usage_log_export_filtered else R.string.usage_log_export))
                     }
-                    IconButton(onClick = { vm.clear() }) { Icon(Icons.Default.Delete, "清空") }
+                    IconButton(onClick = { vm.clear() }) { Icon(Icons.Default.Delete, stringResource(R.string.usage_log_clear)) }
                 },
             )
         },
@@ -179,11 +182,11 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
-                placeholder = { Text("搜索日志…", style = MaterialTheme.typography.bodySmall) },
+                placeholder = { Text(stringResource(R.string.usage_log_search_placeholder), style = MaterialTheme.typography.bodySmall) },
                 leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (query.isNotBlank()) {
-                        IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, "清空搜索", Modifier.size(16.dp)) }
+                        IconButton(onClick = { query = "" }) { Icon(Icons.Default.Close, stringResource(R.string.usage_log_clear_search), Modifier.size(16.dp)) }
                     }
                 },
                 singleLine = true,
@@ -201,7 +204,7 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val filters = listOf(null to "全部", Level.ERROR to "错误", Level.WARN to "警告", Level.APP to "App")
+                val filters = listOf(null to stringResource(R.string.usage_log_filter_all), Level.ERROR to stringResource(R.string.usage_log_filter_error), Level.WARN to stringResource(R.string.usage_log_filter_warn), Level.APP to "App")
                 filters.forEach { (lv, label) ->
                     FilterChip(
                         selected = levelFilter == lv,
@@ -217,7 +220,7 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                 }
                 if (filtering) {
                     Spacer(Modifier.weight(1f))
-                    Text("${shown.size} 行", style = MaterialTheme.typography.labelSmall, color = TermDim)
+                    Text(stringResource(R.string.usage_log_line_count, shown.size), style = MaterialTheme.typography.labelSmall, color = TermDim)
                 }
             }
             // 跟随状态条：暂停时明确变琥珀色并给出「继续」，不再靠一个图标猜状态。
@@ -235,9 +238,9 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                 Text(
                     text = if (paused) {
                         val pending = (lines.size - pausedAt).coerceAtLeast(0)
-                        "已暂停 · 新到 $pending 行（继续后自动跟到底部）"
+                        stringResource(R.string.usage_log_paused, pending)
                     } else {
-                        "实时跟随 · ${lines.size} 行"
+                        stringResource(R.string.usage_log_following, lines.size)
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (paused) Color(0xFFFFDFAC) else TermDim,
@@ -248,7 +251,7 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                 TextButton(onClick = { copyAll(ctx, shown.joinToString("\n"), shown.size) }) {
                     Icon(Icons.Default.ContentCopy, null, Modifier.size(15.dp), tint = TermFg)
                     Spacer(Modifier.width(4.dp))
-                    Text("复制", style = MaterialTheme.typography.labelMedium, color = TermFg)
+                    Text(stringResource(R.string.usage_common_copy), style = MaterialTheme.typography.labelMedium, color = TermFg)
                 }
                 TextButton(onClick = {
                     if (!paused) pausedAt = lines.size
@@ -263,7 +266,7 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        if (paused) "继续" else "暂停",
+                        stringResource(if (paused) R.string.usage_log_resume else R.string.usage_log_pause),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
                         color = if (paused) Color(0xFFFFDFAC) else TermFg,
@@ -284,12 +287,12 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            if (filtering) "没有匹配的日志" else "暂无日志",
+                            stringResource(if (filtering) R.string.usage_log_empty_filtered else R.string.usage_log_empty),
                             color = TermFg, style = MaterialTheme.typography.titleSmall,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            if (filtering) "试试换个关键词或级别" else "启动网关后，这里会实时滚动显示输出",
+                            stringResource(if (filtering) R.string.usage_log_empty_filtered_hint else R.string.usage_log_empty_hint),
                             color = TermDim, style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -316,7 +319,7 @@ fun LogScreen(nav: NavController, vm: LogViewModel = viewModel()) {
                     ) {
                         Icon(Icons.Default.ArrowDownward, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("回到底部", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.usage_log_back_to_bottom), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }

@@ -17,6 +17,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.ConfigBackup
 import com.usemagpie.app.ui.theme.MagpieStatus
 import kotlinx.coroutines.CoroutineScope
@@ -67,7 +68,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
             scope.launch {
                 val loaded = withContext(Dispatchers.IO) { readBackup(ctx, uri) }
                 if (loaded == null) {
-                    snackbar.showSnackbar("读取备份文件失败")
+                    snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_read_backup_failed))
                 } else {
                     pendingImport = loaded
                 }
@@ -86,8 +87,8 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ToggleRow(
-            label = "用密码加密",
-            hint = "开启后导出为加密 JSON，导入时必须输入同一密码",
+            label = stringResource(R.string.settings_backup_encrypt),
+            hint = stringResource(R.string.settings_backup_encrypt_hint),
             checked = encrypt,
         ) { on ->
             encrypt = on
@@ -97,7 +98,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
             OutlinedTextField(
                 value = pwd,
                 onValueChange = { pwd = it },
-                label = { Text("备份密码", style = MaterialTheme.typography.labelSmall) },
+                label = { Text(stringResource(R.string.settings_backup_password), style = MaterialTheme.typography.labelSmall) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -109,7 +110,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
             Button(
                 onClick = {
                     if (encrypt && pwd.isBlank()) {
-                        scope.launch { snackbar.showSnackbar("请先设置密码") }
+                        scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_set_password_first)) }
                     } else {
                         exportLauncher.launch(ConfigBackup.suggestedFileName())
                     }
@@ -118,7 +119,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
-                    if (encrypt) "加密导出" else stringResource(R.string.backup_export),
+                    if (encrypt) stringResource(R.string.settings_backup_export_encrypted) else stringResource(R.string.backup_export),
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 1,
                 )
@@ -130,7 +131,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
             ) { Text(stringResource(R.string.backup_import), style = MaterialTheme.typography.labelMedium, maxLines = 1) }
         }
         Text(
-            if (encrypt) "密码只保存在内存里，App 重启后需重填；密码丢失则该备份无法恢复。"
+            if (encrypt) stringResource(R.string.settings_backup_pwd_note)
             else stringResource(R.string.backup_plaintext_warn),
             style = MaterialTheme.typography.labelSmall,
             color = if (encrypt) MaterialTheme.colorScheme.onSurfaceVariant else MagpieStatus.warning,
@@ -151,7 +152,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
                     if (needPwd) {
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "这是加密备份，请输入导出时设置的密码",
+                            stringResource(R.string.settings_backup_pwd_prompt),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -159,7 +160,7 @@ internal fun BackupSection(ctx: Context, snackbar: SnackbarHostState, scope: Cor
                         OutlinedTextField(
                             value = pwdInput,
                             onValueChange = { pwdInput = it },
-                            label = { Text("备份密码", style = MaterialTheme.typography.labelSmall) },
+                            label = { Text(stringResource(R.string.settings_backup_password), style = MaterialTheme.typography.labelSmall) },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -230,23 +231,23 @@ internal fun exportBackup(ctx: Context, uri: Uri, encrypt: Boolean, pwd: String)
     if (!encrypt) {
         val r = ConfigBackup.exportTo(ctx, uri)
         return r.getOrNull()?.let { ctx.getString(R.string.backup_export_ok, it) }
-            ?: ctx.getString(R.string.backup_export_fail, r.exceptionOrNull()?.message ?: "未知错误")
+            ?: ctx.getString(R.string.backup_export_fail, r.exceptionOrNull()?.message ?: AppStrings.g(R.string.settings_unknown_error))
     }
     val text = try {
         ConfigBackup.exportEncrypted(ctx, pwd)
     } catch (e: Exception) {
-        return "导出失败：${e.message ?: e.javaClass.simpleName}"
+        return AppStrings.g(R.string.backup_export_fail, e.message ?: e.javaClass.simpleName)
     }
     val out = try {
         ctx.contentResolver.openOutputStream(uri, "wt")
     } catch (e: Exception) {
         null
-    } ?: return "导出失败：无法写入所选文件"
+    } ?: return AppStrings.g(R.string.settings_export_fail_write)
     return try {
         out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
-        "已导出加密备份（导入时需要同一密码）"
+        AppStrings.g(R.string.settings_export_encrypted_ok)
     } catch (e: Exception) {
-        "导出失败：${e.message ?: e.javaClass.simpleName}"
+        AppStrings.g(R.string.backup_export_fail, e.message ?: e.javaClass.simpleName)
     }
 }
 
@@ -256,6 +257,6 @@ internal fun importFailText(ctx: Context, r: ConfigBackup.ImportResult): String 
     r.fail == ConfigBackup.Fail.PARSE -> ctx.getString(R.string.backup_import_parse, r.message)
     // 密码错误在 core 层也报 Fail.IO（「密码不正确或文件已损坏」），
     // 套「读取文件失败」会误导用户去查文件，这里原样透出
-    r.message.contains("密码") -> "导入失败：${r.message}"
+    r.message.contains("密码") -> AppStrings.g(R.string.settings_import_fail_msg, r.message)
     else -> ctx.getString(R.string.backup_import_io, r.message)
 }

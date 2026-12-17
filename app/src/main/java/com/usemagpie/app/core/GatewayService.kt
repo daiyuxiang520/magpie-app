@@ -14,11 +14,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings as SysSettings
-import android.graphics.PixelFormat
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.usemagpie.app.MainActivity
@@ -69,10 +64,13 @@ class GatewayService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshing = AtomicBoolean(false)
+    /** 是否正有一次「fork 网关进程」在路上：start() 是同步重活，统一丢 IO 线程并去重。 */
+    private val starting = AtomicBoolean(false)
 
     private var userStopped = false
+    /** 服务已销毁：销毁后任何延迟回调都不能再拉起网关（否则会留下无前台通知的孤儿进程）。 */
+    @Volatile private var destroyed = false
     private var wake: PowerManager.WakeLock? = null
-    private var overlay: View? = null
 
     // ---- 通知状态（都在主线程写）----
     @Volatile private var phase = Phase.STARTING
@@ -90,18 +88,58 @@ class GatewayService : Service() {
     /** 上次「外来 magpie 占端口」告警时刻（elapsedRealtime），10 分钟去抖防刷屏。 */
     private var lastForeignWarnAt = 0L
 
+    /**
+     * 最近一次「面板端口探测成功」的时刻（elapsedRealtime）。
+     * 用来兜住「进程还活着、但已经卡死不响应」这种看门狗原本抓不到的情况：
+     * 只看 isProcessAlive() 会把「活着但停止服务」误判为健康，永远不重启——
+     * 正好对应「后台挂久了就停止响应」。见 watchdog 里的卡死判定。
+     */
+    private var lastPortOkAt = 0L
+    /** 上次因「长时间无响应」触发重启的时刻，做 10 分钟去抖，避免重启风暴。 */
+    private var lastUnresponsiveRestartAt = 0L
+
     // ---- 自愈退避状态（都在主线程读写）----
     /** 连续启动失败次数；0 = 当前无连续失败。 */
     private var consecutiveFailures = 0
     /** 最近一次发现进程退出 / 启动失败的时刻（elapsedRealtime），用于计算退避窗口。 */
     private var lastDeadAt = 0L
 
+    // ---- 启动后 webKey 校验/一次性自愈（修「每次重启都要重新输入面板 URL」）----
+    /** 本轮启动是否已确认「面板认当前 key」。 */
+    @Volatile private var keyCheckDone = false
+    /** 本轮启动已尝试重启让 MAGPIE_WEB_KEY 生效的次数。 */
+    private var keyHealAttempts = 0
+    /** 上次触发 key 自愈重启的时刻（wall clock），做间隔去抖。 */
+    private var lastKeyHealAt = 0L
+    /** 已放弃自愈时只提示一次，避免刷屏。 */
+    private var keyHealGaveUp = false
+
+    private fun resetKeyVerification() {
+        keyCheckDone = false
+        keyHealAttempts = 0
+        lastKeyHealAt = 0L
+        keyHealGaveUp = false
+    }
+
     /**
-     * 退避时长：第 1 次失败 30s，第 2 次 60s，第 3 次及以后 120s 封顶。
-     * failures=0 表示尚未失败过（首次发现进程退出，按最短 30s 等）。
+     * 退避时长（第 2 次及以后的连续失败）：
+     * 第 1 次失败后 30s，第 2 次 60s，第 3 次及以后 120s 封顶。
+     *
+     * 注意：**首次发现进程退出不做退避，立即尝试恢复**（见 watchdog）。原来首次要白等 30s，
+     * 是「进程死了半天不回来」的一个直接原因。
      */
-    private fun backoffMs(failures: Int): Long =
-        minOf(WATCHDOG_MS shl failures.coerceAtMost(2), MAX_BACKOFF_MS)
+    private fun backoffMs(failures: Int): Long = when {
+        failures <= 1 -> WATCHDOG_MS              // 第一次失败后：30s
+        failures == 2 -> 60_000L                  // 60s
+        else -> MAX_BACKOFF_MS                    // 120s 封顶
+    }
+
+    /**
+     * 看门狗周期：省电档 30s；响应优先档 15s（用户更需要「死了马上回来」）。
+     * 读的是内存 StateFlow，开销可忽略。
+     */
+    private fun watchdogIntervalMs(): Long =
+        if (Settings.get(this).state.value.batterySaver) WATCHDOG_MS else WATCHDOG_RESPONSIVE_MS
 
     private val flushRunnable = Runnable {
         flushScheduled = false
@@ -110,7 +148,10 @@ class GatewayService : Service() {
 
     private val watchdog = object : Runnable {
         override fun run() {
-            if (userStopped) return
+            if (userStopped || destroyed) return
+            // 周期自愈：ColorOS 会时不时把 cached_apps_freezer 改回 device_default；
+            // 已授权 WRITE_SECURE_SETTINGS 时自动关掉，否则静默跳过。
+            KeepAlive.autoFreezerOff(this@GatewayService)
             val now = SystemClock.elapsedRealtime()
             val alive = gm.isProcessAlive()
 
@@ -130,15 +171,30 @@ class GatewayService : Service() {
                 } else {
                     gm.refreshUptime()
                 }
-                handler.postDelayed(this, WATCHDOG_MS)
+                // 【稳定性修复】不再因「探测不到」自动重启网关。
+                // 后台/息屏时 doRefresh 可能停更，lastPortOkAt 变旧 → 健康的网关被误判卡死 →
+                // 周期性重启 = 用户感知的「时不时断开」（最早版本没有该机制）。只在进程真死时才重启（见 else）。
+                // 这里仅低频留痕便于诊断，绝不动作。
+                val nowU = SystemClock.elapsedRealtime()
+                if (lastPortOkAt == 0L) lastPortOkAt = nowU
+                val ranFor = if (startedAtMs > 0L) System.currentTimeMillis() - startedAtMs else Long.MAX_VALUE
+                if (nowU - lastPortOkAt > UNRESPONSIVE_MS &&
+                    ranFor > UNRESPONSIVE_MS &&
+                    nowU - lastUnresponsiveRestartAt > UNRESPONSIVE_RESTART_GAP
+                ) {
+                    LogBus.emit("[app] 提示：面板已 ${(nowU - lastPortOkAt) / 1000}s 未探活（不再自动重启，避免误杀健康网关）")
+                    lastUnresponsiveRestartAt = nowU
+                    lastPortOkAt = nowU
+                }
+                handler.postDelayed(this, watchdogIntervalMs())
                 requestRefresh()
-                if (screenOn()) removeOverlay() else installOverlay()
                 return
             }
 
-            // 进程死了：按退避窗口判断本轮是否真的重启。
-            if (lastDeadAt == 0L) lastDeadAt = now
-            val delay = backoffMs(consecutiveFailures)
+            // 进程死了：首次发现立即尝试恢复；之后按退避窗口节流，避免崩溃循环风暴。
+            val firstDetection = lastDeadAt == 0L
+            if (firstDetection) lastDeadAt = now
+            val delay = if (firstDetection) 0L else backoffMs(consecutiveFailures)
             val waited = now - lastDeadAt
             if (waited < delay) {
                 // 还没等到退避窗口：本轮不动，只更新状态与日志。
@@ -150,26 +206,57 @@ class GatewayService : Service() {
             } else {
                 // 窗口到：尝试重启，成功与否都把失败次数 +1 并记录原因到 LogBus。
                 val reason = gm.status.value.lastError ?: "网关进程已退出"
-                val ok = gm.start()
                 consecutiveFailures++
                 lastDeadAt = now // 重启失败后从本轮重新起算退避窗口
-                if (ok) {
-                    startedAtMs = System.currentTimeMillis()
-                    LogBus.emit("[app] 看门狗：网关已重启（第 $consecutiveFailures 次自愈，原因：$reason）")
+                // 真正的 start() 会 fork ~100MB 的 native 进程，是同步重活：放 IO 线程，
+                // 别卡主线程（卡主线程易被判 ANR、也更可能被 ROM 直接杀）。
+                if (starting.compareAndSet(false, true)) {
                     phase = Phase.STARTING
                     phaseReason = null
-                } else {
-                    val err = gm.status.value.lastError ?: reason
-                    LogBus.emit("[app] 看门狗：重启失败（第 $consecutiveFailures 次，原因：$err）")
-                    phase = Phase.ERROR
-                    phaseReason = err
+                    ioScope.launch {
+                        val ok = runCatching { gm.start() }.getOrDefault(false)
+                        handler.post {
+                            starting.set(false)
+                            // 启动期间用户按了停止 / 服务已销毁：立刻收掉刚 fork 出来的进程，
+                            // 否则会留下一个没有前台通知、也没人管理的「孤儿网关」。
+                            if (userStopped || destroyed) {
+                                LogBus.emit("[app] 启动完成时服务已停止，回收本次拉起的网关进程")
+                                runCatching { gm.stop() }
+                            } else if (ok) {
+                                startedAtMs = System.currentTimeMillis()
+                                lastPortOkAt = SystemClock.elapsedRealtime()
+                                resetKeyVerification()
+                                LogBus.emit("[app] 看门狗：网关已重启（第 $consecutiveFailures 次自愈，原因：$reason）")
+                                phase = Phase.STARTING
+                                phaseReason = null
+                            } else {
+                                val err = gm.status.value.lastError ?: reason
+                                LogBus.emit("[app] 看门狗：重启失败（第 $consecutiveFailures 次，原因：$err）")
+                                phase = Phase.ERROR
+                                phaseReason = err
+                            }
+                            requestRefresh()
+                        }
+                    }
                 }
             }
-            // 屏幕亮着时用户大概率在用手机，进程不会被冻结 → 收起悬浮窗；
-            // 锁屏/息屏才挂，降低常驻 window 成本。
-            if (screenOn()) removeOverlay() else installOverlay()
             requestRefresh()
-            handler.postDelayed(this, WATCHDOG_MS)
+            handler.postDelayed(this, watchdogIntervalMs())
+        }
+    }
+
+    /**
+     * 进程异常退出回调（GatewayManager 在 IO 线程调用）：把下一次看门狗 tick 提前到 ~1s 后，
+     * 这样「进程刚死」不用干等一个完整周期。userStopped 时忽略（用户主动停止后不自启）。
+     * 主动 stop/restart 不会触发此回调（GatewayManager 已先置空 process）。
+     */
+    private val onGatewayExit: (Int) -> Unit = { code ->
+        handler.post {
+            if (!userStopped && !destroyed) {
+                LogBus.emit("[app] 收到进程退出事件（code=$code），提前触发看门狗恢复")
+                handler.removeCallbacks(watchdog)
+                handler.postDelayed(watchdog, FAST_REVIVE_DELAY_MS)
+            }
         }
     }
 
@@ -178,29 +265,47 @@ class GatewayService : Service() {
         gm = GatewayManager.get(this)
         stats = RequestStats(this)
         limitWatcher = LimitWatcher.get(this)
+        // 进程一死就提前触发看门狗（~1s 内恢复，而不是等下一个 30s tick）
+        gm.onProcessExit = onGatewayExit
         createChannel()
-        handler.postDelayed(watchdog, WATCHDOG_MS)
+        handler.postDelayed(watchdog, watchdogIntervalMs())
+        ensureForegroundEarly()
     }
+
+    // 服务一创建就进前台（含 START_STICKY 重建时没有 intent 的情况），
+    // 与主流常驻服务一致：始终是 FGS + 常驻通知，不靠悬浮窗。
+    // （放在 onStartCommand 之前，避免重建时出现“非前台”窗口被系统限制。）
+    private fun ensureForegroundEarly() { runCatching { promoteForeground() } }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
+
+        // 每次「启动/重启」都重置 key 校验状态（新的进程需要重新确认一次）。
+        resetKeyVerification()
 
         // 进前台通知前先摆到「启动中」，避免上一轮残留的「异常」文案先闪一下
         if (action != ACTION_STOP) {
             phase = Phase.STARTING
             phaseReason = null
         }
+        // 注意：**停止流程也必须先 promoteForeground 一下**。磁贴的降级路径会用
+        // startForegroundService(ACTION_STOP) 下发（见 GatewayTileService），此时系统要求
+        // 5 秒内必须调用过 startForeground，否则直接抛「did not then call Service.startForeground()」
+        // 并 ANR/崩溃。promote 后马上 stopForeground 即可，成本可忽略。
         promoteForeground()
 
         when (action) {
             ACTION_STOP -> {
                 userStopped = true
+                // 跨进程记住「用户主动停止」：开机广播/Job/切换省电档都不再自动拉起，
+                // 直到用户下次主动启动（正常启动路径会清掉这个标记）。
+                KeepAlive.setUserStopped(this, true)
+                LogBus.emit("[app] 用户主动停止网关：已取消闹钟/Job，开机与解锁也不再自启")
                 phase = Phase.STOPPED
                 handler.removeCallbacks(watchdog)
                 handler.removeCallbacks(flushRunnable)
                 flushScheduled = false
                 pendingNote = null
-                removeOverlay()
                 releaseWake()
                 gm.stop()
                 AlarmScheduler.cancel(this)
@@ -213,31 +318,55 @@ class GatewayService : Service() {
             }
             ACTION_RESTART -> {
                 userStopped = false
+                KeepAlive.setUserStopped(this, false)
                 startedAtMs = 0L
                 // 用户主动重启：视为一次人工干预，清空自愈退避状态
                 consecutiveFailures = 0
                 lastDeadAt = 0L
                 phaseReason = null
-                gm.restart()
+                phase = Phase.STARTING
+                // restart() 里 stop 后要 Thread.sleep(600) 等端口释放，同步调用会卡主线程：
+                // 统一走 restartAsync（内部丢 IO 线程）。
+                gm.restartAsync()
                 startedAtMs = System.currentTimeMillis()
+                lastPortOkAt = SystemClock.elapsedRealtime()
                 handler.removeCallbacks(watchdog)
-                handler.postDelayed(watchdog, WATCHDOG_MS)
+                handler.postDelayed(watchdog, watchdogIntervalMs())
                 requestRefresh()
                 return START_STICKY
             }
         }
 
         userStopped = false
+        // 走到这里说明是「有人主动要网关运行」（用户点启动/打开 App/兜底拉起）：清掉停止标记。
+        KeepAlive.setUserStopped(this, false)
         syncWake(active = true)
-        if (!screenOn()) installOverlay()
-        val ok = gm.start()
-        if (ok) {
-            startedAtMs = System.currentTimeMillis()
-        } else {
-            phase = Phase.ERROR
-            phaseReason = gm.status.value.lastError ?: "网关启动失败"
+        // gm.start() 会 fork ~100MB native 进程，同步跑在 onStartCommand（主线程）上会拖慢冷启动、
+        // 极端情况触发 ANR。丢 IO 线程，用 starting 去重。
+        if (starting.compareAndSet(false, true)) {
+            phase = Phase.STARTING
+            phaseReason = null
+            ioScope.launch {
+                val ok = runCatching { gm.start() }.getOrDefault(false)
+                handler.post {
+                    starting.set(false)
+                    // 同上：启动过程中被停止/销毁就不留孤儿进程。
+                    if (userStopped || destroyed) {
+                        LogBus.emit("[app] 启动完成时服务已停止，回收本次拉起的网关进程")
+                        runCatching { gm.stop() }
+                    } else if (ok) {
+                        startedAtMs = System.currentTimeMillis()
+                        lastPortOkAt = SystemClock.elapsedRealtime()
+                        resetKeyVerification()
+                        if (phase != Phase.RUNNING) { phase = Phase.STARTING; phaseReason = null }
+                    } else {
+                        phase = Phase.ERROR
+                        phaseReason = gm.status.value.lastError ?: "网关启动失败"
+                    }
+                    requestRefresh()
+                }
+            }
         }
-        requestRefresh()
         AlarmScheduler.schedule(this)
         KeepAlive.scheduleJob(this)
         return START_STICKY
@@ -253,12 +382,14 @@ class GatewayService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(flushRunnable)
         flushScheduled = false
         pendingNote = null
         ioScope.cancel()
-        removeOverlay()
+        // 服务销毁后不再持有回调，避免单例 GatewayManager 反向持有已死的 Service 实例
+        if (gm.onProcessExit === onGatewayExit) gm.onProcessExit = null
         releaseWake()
         if (!userStopped) {
             // 被系统回收：不主动 stop 子进程前先记录，交给外部兜底重启
@@ -285,6 +416,12 @@ class GatewayService : Service() {
                 val st = gm.status.value
                 val panel = if (st.running) gm.probePanel(PROBE_MS) else false
                 val gw = if (st.running && !panel) gm.probeGateway(PROBE_MS) else false
+                // 启动后 key 校验：探活都在 IO 线程做，主线程只做「是否需要重启」的决策。
+                // 只在「进程活着且端口已监听」时才多打一次 ?k= 检查，且一旦确认就永久跳过。
+                var keyProbe: GatewayManager.KeyProbe? = null
+                if (st.running && panel && !keyCheckDone) {
+                    keyProbe = gm.panelKeyStatus(PROBE_MS)
+                }
                 val snap = runCatching { stats.read() }.getOrNull()
                 // 限额提醒：复用同一份今日快照，IO 线程同步检查（默认阈值 0 时是空操作）
                 runCatching { limitWatcher.check(snap) }
@@ -293,7 +430,7 @@ class GatewayService : Service() {
                 // 外来实例检测：端口有人监听、但不是我们的子进程、且不认本机面板 key
                 // （典型：Termux:Boot 等自启的 magpie 每次开机生成新 key）→ 10 分钟告警一次。
                 // 只记日志不重启：抢不到端口，重启也无用；关键是让用户知道根因。
-                if (!gm.isProcessAlive() && gm.probePanel(PROBE_MS) && !gm.panelAcceptsOurKey(PROBE_MS)) {
+                if (!gm.isProcessAlive() && gm.probePanel(PROBE_MS) && gm.panelKeyStatus(PROBE_MS) == GatewayManager.KeyProbe.REJECTED) {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastForeignWarnAt > FOREIGN_WARN_GAP_MS) {
                         lastForeignWarnAt = now
@@ -301,6 +438,7 @@ class GatewayService : Service() {
                     }
                 }
                 handler.post { applyState(st, panel || gw, snap) }
+                keyProbe?.let { p -> handler.post { onKeyProbeResult(p) } }
             } catch (e: Exception) {
                 // 采样失败不能静默：通知栏会一直停在旧数据，没有这条日志就无从判断。
                 LogBus.emit("[app] 状态采样失败: ${e.javaClass.simpleName}: ${e.message}")
@@ -309,8 +447,50 @@ class GatewayService : Service() {
         }
     }
 
+    /**
+     * 启动后一次性 key 校验（主线程决策，探测结果由 IO 线程传入）。
+     *
+     * 场景：进程活着、面板端口也在听，但 GET /?k=<Settings.webKey> 回 401 —— 说明
+     * MAGPIE_WEB_KEY 没生效，或网关自己每轮换了 key。处理：
+     *  - 若是我们自己子进程：重启一次让 env 生效；若网关根本不读 env，pumpOutput 会把
+     *    它打印的真实 key 采纳回来（Settings.adoptWebKey），App 展示的 URL 自动对齐；
+     *  - 每次启动最多 [KEY_HEAL_MAX] 次、间隔 [KEY_HEAL_GAP_MS]，且与 ensureWebKeyApplied
+     *    互斥（webKeyChanged 时交给它处理），绝不形成重启风暴；
+     *  - 只在 isProcessAlive() 成立时动作，外来实例（无我们进程）一律不碰、不改 key。
+     */
+    private fun onKeyProbeResult(probe: GatewayManager.KeyProbe) {
+        if (keyCheckDone || destroyed || userStopped) return
+        if (startedAtMs <= 0L) return
+        val wall = System.currentTimeMillis()
+        if (wall - startedAtMs < KEY_VERIFY_GRACE_MS) return
+        if (!gm.isProcessAlive()) return
+        when (probe) {
+            GatewayManager.KeyProbe.ACCEPTED -> { keyCheckDone = true; return }
+            // 超时/连接异常：无法判断，绝不因此重启健康网关
+            GatewayManager.KeyProbe.UNKNOWN -> return
+            GatewayManager.KeyProbe.REJECTED -> { /* 继续自愈流程 */ }
+        }
+        // key 仍在变更中（用户刚重置 / pumpOutput 刚采纳）→ 交给 ensureWebKeyApplied，避免重复重启。
+        if (gm.webKeyChanged()) return
+        if (keyHealAttempts >= KEY_HEAL_MAX) {
+            if (!keyHealGaveUp) {
+                keyHealGaveUp = true
+                LogBus.emit("[app] 启动后校验：重启 $KEY_HEAL_MAX 次后面板仍不认当前 key，停止自愈（请查看日志或在设置里重置 key）")
+            }
+            keyCheckDone = true
+            return
+        }
+        if (wall - lastKeyHealAt < KEY_HEAL_GAP_MS) return
+        keyHealAttempts++
+        lastKeyHealAt = wall
+        LogBus.emit("[app] 启动后校验：进程活着但面板不认当前 key，重启一次使 MAGPIE_WEB_KEY 生效（第 $keyHealAttempts 次）")
+        gm.restartAsync()
+    }
+
     private fun applyState(st: GatewayStatus, portUp: Boolean, snap: RequestStats.Snapshot?) {
         try {
+            // 探测成功一次就刷新「最近有响应」时刻，卡死判定据此重新计时
+            if (portUp) lastPortOkAt = SystemClock.elapsedRealtime()
             val prevLines = statsSnap?.linesScanned ?: 0L
             if (snap != null) statsSnap = snap
             // usage.jsonl 出现新行 = 刚有请求进来 = 有活动 → 续 WakeLock
@@ -486,7 +666,7 @@ class GatewayService : Service() {
             try {
                 startForeground(
                     NOTIF_ID, note,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC or ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
                 )
             } catch (e: Exception) {
                 // API 34 上带 type 的 startForeground 可能被拒（类型未在清单声明等），
@@ -501,6 +681,8 @@ class GatewayService : Service() {
         } else {
             startForeground(NOTIF_ID, note)
         }
+        // 成功进入前台后复位：以后若再遇到 FGS 被拒，仍允许再重试一次。
+        runCatching { fgRetryOnce.set(false) }
     }
 
     /**
@@ -530,7 +712,7 @@ class GatewayService : Service() {
     }
 
     // ------------------------------------------------------------------
-    // 渠道 / 悬浮窗 / WakeLock（原有逻辑保持不变）
+    // 渠道 / WakeLock（悬浮窗保活已彻底移除，不再用悬浮窗维持后台）
     // ------------------------------------------------------------------
 
     private fun createChannel() {
@@ -547,59 +729,10 @@ class GatewayService : Service() {
     }
 
     /**
-     * 常驻透明悬浮窗（1x1、alpha=0、不接收触摸）。
-     * 作用：让进程被系统判定为「可见」，避免被后台冻结/速冻——这是 WorkBuddy2API 的第三层保活。
-     * 需要 SYSTEM_ALERT_WINDOW 授权（设置页可一键跳转）。
+     * 悬浮窗保活已移除：不再靠「常驻小窗」维持后台（按用户要求，也避免额外权限/窗口成本）。
+     * 保留空实现，避免以后误加回调用点时改变行为；当前全仓 0 调用。
      */
-    private fun installOverlay() {
-        if (overlay != null) return
-        try {
-            if (!SysSettings.canDrawOverlays(this)) return
-            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-            val lp = WindowManager.LayoutParams(
-                1, 1, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT,
-            ).apply {
-                gravity = Gravity.TOP or Gravity.START
-                x = 0; y = 0
-            }
-            val v = View(this).apply { alpha = 0f }
-            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
-            wm.addView(v, lp)
-            overlay = v
-            LogBus.emit("[app] 常驻悬浮窗已挂载（防冻结）")
-        } catch (e: Exception) {
-            LogBus.emit("[app] 悬浮窗挂载失败: ${e.message}")
-        }
-    }
 
-    private fun removeOverlay() {
-        try {
-            val v = overlay ?: return
-            (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.removeView(v)
-            overlay = null
-            LogBus.emit("[app] 常驻悬浮窗已移除")
-        } catch (_: Exception) { }
-    }
-
-    /** 屏幕是否亮着（亮着 = 用户可能在用，后台冻结风险低）。 */
-    private fun screenOn(): Boolean = try {
-        (getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-    } catch (_: Exception) {
-        true
-    }
-
-    private fun batterySaverOn(): Boolean = try {
-        Settings.get(this).state.value.batterySaver
-    } catch (_: Exception) {
-        true
-    }
 
     /**
      * PARTIAL_WAKE_LOCK 策略（原实现是「服务活着就永久持锁」，CPU 永不 suspend，是后台耗电大头）：
@@ -618,23 +751,9 @@ class GatewayService : Service() {
                     setReferenceCounted(false)
                 }.also { wake = it }
             }
-            if (!batterySaverOn()) {
-                if (!w.isHeld) w.acquire()
-                return
-            }
-            val now = SystemClock.elapsedRealtime()
-            if (!w.isHeld) {
-                // 锁已因空闲超时释放：刚被唤醒时先补一段窗口，别立刻又睡回去
-                w.acquire(WAKE_IDLE_MS)
-                lastWakeRenewAt = now
-                return
-            }
-            if (active && now - lastWakeRenewAt > WAKE_RENEW_MS) {
-                // 续期：acquire(timeout) 不会延长已持有的锁，只能 release + acquire
-                w.release()
-                w.acquire(WAKE_IDLE_MS)
-                lastWakeRenewAt = now
-            }
+            // 已去掉省电档：网关在跑期间永久持 CPU 锁（没有任何「空闲释放」分支）。
+            // 需求就是「挂后台随时能用」，不追求省电。
+            if (!w.isHeld) w.acquire()
         } catch (_: Exception) { }
     }
 
@@ -672,8 +791,23 @@ class GatewayService : Service() {
         const val ACTION_STOP = "com.usemagpie.app.STOP_GATEWAY"
         const val ACTION_RESTART = "com.usemagpie.app.RESTART_GATEWAY"
 
-        /** 看门狗周期：30s（原 10s）。状态与通知最迟 30s 后反映。 */
+        /** 看门狗周期（省电档）：30s（原 10s）。状态与通知最迟 30s 后反映。 */
         private const val WATCHDOG_MS = 30_000L
+
+        /** 看门狗周期（响应优先档）：15s，进程死了更快发现、更快恢复。 */
+        private const val WATCHDOG_RESPONSIVE_MS = 15_000L
+
+        /** 收到「进程异常退出」回调后，提前到这么久再跑一次看门狗（首次发现即立即重启）。 */
+        private const val FAST_REVIVE_DELAY_MS = 1_000L
+
+        /** 启动后多久才开始校验面板 key（给网关 bind/初始化留时间）。 */
+        private const val KEY_VERIFY_GRACE_MS = 8_000L
+
+        /** 两次 key 自愈重启之间的最小间隔，避免重启风暴。 */
+        private const val KEY_HEAL_GAP_MS = 20_000L
+
+        /** 每次启动最多尝试几次 key 自愈（超过就停手、只留日志）。 */
+        private const val KEY_HEAL_MAX = 2
 
         /** 两次通知推送的最小间隔：15s。 */
         private const val NOTIFY_GAP_MS = 15_000L
@@ -699,6 +833,15 @@ class GatewayService : Service() {
         /** 外来 magpie 占端口告警的最小间隔，防止每 30s 刷一条日志。 */
         private const val FOREIGN_WARN_GAP_MS = 10 * 60_000L
 
+        /** 进程活着但面板连续多久探测不到 → 判定卡死并重启（5 分钟，够容忍高负载/慢响应）。 */
+        private const val UNRESPONSIVE_MS = 5 * 60_000L
+
+        /** 两次「卡死重启」之间的最小间隔（10 分钟），避免重启风暴。 */
+        private const val UNRESPONSIVE_RESTART_GAP = 10 * 60_000L
+
+        /** 直起子进程后是否已重试过恢复前台服务（只重试一次，防死循环）。 */
+        private val fgRetryOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+
         private const val PI_OPEN = 0
         private const val PI_STOP = 1
         private const val PI_RESTART = 2
@@ -706,15 +849,48 @@ class GatewayService : Service() {
         private const val PI_LOG = 4
 
         fun start(context: Context) {
+            // 用户上次主动停止过：忽略「后台线程里的自动拉起」（典型是 App.onCreate 的
+            // magpie-autostart 后台线程）。主线程调用（用户点启动/磁贴/通知）仍然放行，
+            // 这样既尊重「停止后不自启」，又保证用户手动启动随时可用。
+            if (KeepAlive.isUserStopped(context) && Looper.myLooper() != Looper.getMainLooper()) {
+                LogBus.emit("[app] 用户已主动停止网关，忽略后台线程的自动拉起")
+                return
+            }
             val i = Intent(context, GatewayService::class.java)
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i) else context.startService(i)
-            } catch (_: Exception) {
-                // ForegroundServiceStartNotAllowedException 等：留给闹钟/JobScheduler 兜底
+            } catch (e: Exception) {
+                // ForegroundServiceStartNotAllowedException（Android 12+ 后台限制）等：
+                // 【恢复修复 P0-2】除了留痕，立刻降级为「直接拉起网关子进程」兜底——
+                // 即使 FGS 起不来，网关也能先服务（后续闹钟/Job 再补前台服务与看门狗）。
+                LogBus.emit("[app] 启动前台服务被拒（${e.javaClass.simpleName}: ${e.message}），降级直起网关子进程兜底")
+                try {
+                    Thread({
+                        try { GatewayManager.get(context).start() }
+                        catch (e2: Exception) { LogBus.emit("[app] 直起网关也失败: ${e2.javaClass.simpleName}: ${e2.message}") }
+                        // 【P1-3】直起的子进程没有前台保护，可能约 1 分钟被回收。
+                        // 等 2 秒再试一次 startForegroundService（只重试一次，避免死循环）：
+                        // 后台限制常是瞬时的，恢复成 FGS 后才有真正的常驻保护。
+                        if (fgRetryOnce.compareAndSet(false, true)) {
+                            try { Thread.sleep(2000) } catch (_: InterruptedException) {}
+                            runCatching {
+                                val i2 = Intent(context, GatewayService::class.java)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                                    context.startForegroundService(i2) else context.startService(i2)
+                                LogBus.emit("[app] 已重试恢复前台服务（直起子进程后）")
+                            }.onFailure { LogBus.emit("[app] 重试恢复前台服务失败: ${it.javaClass.simpleName}") }
+                        }
+                    }, "magpie-direct-start").apply { priority = Thread.MIN_PRIORITY }.start()
+                } catch (_: Throwable) {}
             }
         }
         fun stop(context: Context) {
-            context.startService(Intent(context, GatewayService::class.java).setAction(ACTION_STOP))
+            try {
+                context.startService(Intent(context, GatewayService::class.java).setAction(ACTION_STOP))
+            } catch (e: Exception) {
+                // 后台 startService 被拒时不能让「停止」按钮直接崩：至少把原因写进日志。
+                LogBus.emit("[app] 停止服务请求失败（${e.javaClass.simpleName}: ${e.message}）")
+            }
         }
     }
 }

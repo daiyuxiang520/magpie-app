@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- 通用按钮/动作 -->
+    <string name="usage_common_back">返回</string>
+    <string name="usage_common_refresh">刷新</string>
+    <string name="usage_common_retry">重试</string>
+    <string name="usage_common_cancel">取消</string>
+    <string name="usage_common_copy">复制</string>
+    <string name="usage_common_close">关闭</string>
+    <string name="usage_common_delete">删除</string>
+    <string name="usage_common_add">添加</string>
+
+    <!-- 用量页 UsageScreen -->
+    <string name="usage_usage_title">用量</string>
+    <string name="usage_action_compare">对比</string>
+    <string name="usage_export_csv">导出 CSV</string>
+    <string name="usage_loading_stats">正在统计…</string>
+    <string name="usage_section_by_model">按模型</string>
+    <string name="usage_section_top_n">前 %1$d 个</string>
+    <string name="usage_bar_in_out">入 %1$s · 出 %2$s</string>
+    <string name="usage_section_by_provider">按供应商</string>
+    <string name="usage_ok_fail">成功 %1$d · 失败 %2$d</string>
+    <string name="usage_range_today">今日</string>
+    <string name="usage_range_7d">7 天</string>
+    <string name="usage_range_30d">30 天</string>
+    <string name="usage_empty_recent">最近 %1$d 天还没有请求记录</string>
+    <string name="usage_empty_hint">从 Agent 侧发一次请求后，这里会按天、按模型统计</string>
+    <string name="usage_metric_requests">请求</string>
+    <string name="usage_metric_input">输入</string>
+    <string name="usage_metric_output">输出</string>
+    <string name="usage_daily_requests">每日请求</string>
+    <string name="usage_peak">峰值 %1$d</string>
+
+    <!-- 对比页 CompareScreen -->
+    <string name="usage_compare_title">模型对比</string>
+    <string name="usage_compare_subtitle">同一模型经不同上游 · 来自 usage.jsonl</string>
+    <string name="usage_compare_loading">正在统计模型对比…</string>
+    <string name="usage_compare_refresh_failed">刷新失败：%1$s（显示的是上次结果）</string>
+    <string name="usage_compare_range_7d">近 7 天</string>
+    <string name="usage_compare_range_30d">近 30 天</string>
+    <string name="usage_compare_sort_latency">延迟↑</string>
+    <string name="usage_compare_sort_okrate">成功率↓</string>
+    <string name="usage_compare_sort_req">请求↓</string>
+    <string name="usage_compare_header_provider">供应商</string>
+    <string name="usage_compare_header_req">请求</string>
+    <string name="usage_compare_header_okrate">成功率</string>
+    <string name="usage_compare_header_avg">平均</string>
+    <string name="usage_compare_footer">说明：同一模型经不同上游的对比，数据来自本机 usage.jsonl，只统计经过本网关的请求；P95 为最近 %1$d 天内该组延迟样本估算（超大数据量按前 2 万条近似）。</string>
+    <string name="usage_compare_empty_recent">最近 %1$d 天没有可对比的模型数据</string>
+    <string name="usage_compare_empty_hint">从 Agent 侧发请求后，这里会按「模型 × 上游」统计请求数、成功率与延迟</string>
+    <string name="usage_compare_error">对比数据读取失败</string>
+
+    <!-- 失败明细 FailuresScreen -->
+    <string name="usage_failures_title">失败明细</string>
+    <string name="usage_failures_loading">正在读取…</string>
+    <string name="usage_failures_count_capped">最近 %1$d 条失败请求（按时间倒序）</string>
+    <string name="usage_failures_count_all">共 %1$d 条失败请求（按时间倒序）</string>
+    <string name="usage_failures_no_response">无响应</string>
+    <string name="usage_failures_empty_title">最近没有失败请求</string>
+    <string name="usage_failures_empty_hint">非 2xx 的请求会出现在这里，便于对照上游状态码</string>
+
+    <!-- 供应商 ProvidersScreen -->
+    <string name="usage_providers_title">供应商</string>
+    <string name="usage_providers_empty_title">还没有供应商</string>
+    <string name="usage_providers_empty_hint">点右下角 + 添加一个上游 API key</string>
+    <string name="usage_providers_logged_in">已登录 · 账号 %1$d</string>
+    <string name="usage_providers_key">key %1$s</string>
+    <string name="usage_providers_not_logged_in">未登录</string>
+    <string name="usage_providers_delete_title">删除供应商</string>
+    <string name="usage_providers_delete_confirm">确定删除 %1$s (%2$s)？</string>
+    <string name="usage_providers_add_title">添加供应商</string>
+    <string name="usage_providers_vendor">厂商</string>
+    <string name="usage_providers_key_stdin">key 通过 stdin 传给 magpie，不写入命令历史。</string>
+
+    <!-- 日志 LogScreen -->
+    <string name="usage_log_title">日志</string>
+    <string name="usage_log_export_filtered">导出筛选结果</string>
+    <string name="usage_log_export">导出日志</string>
+    <string name="usage_log_clear">清空</string>
+    <string name="usage_log_search_placeholder">搜索日志…</string>
+    <string name="usage_log_clear_search">清空搜索</string>
+    <string name="usage_log_filter_all">全部</string>
+    <string name="usage_log_filter_error">错误</string>
+    <string name="usage_log_filter_warn">警告</string>
+    <string name="usage_log_line_count">%1$d 行</string>
+    <string name="usage_log_paused">已暂停 · 新到 %1$d 行（继续后自动跟到底部）</string>
+    <string name="usage_log_following">实时跟随 · %1$d 行</string>
+    <string name="usage_log_resume">继续</string>
+    <string name="usage_log_pause">暂停</string>
+    <string name="usage_log_empty_filtered">没有匹配的日志</string>
+    <string name="usage_log_empty">暂无日志</string>
+    <string name="usage_log_empty_filtered_hint">试试换个关键词或级别</string>
+    <string name="usage_log_empty_hint">启动网关后，这里会实时滚动显示输出</string>
+    <string name="usage_log_back_to_bottom">回到底部</string>
+
+    <!-- 崩溃诊断 DiagnosticsScreen -->
+    <string name="usage_diag_title">崩溃诊断</string>
+    <string name="usage_diag_subtitle">%1$d 份记录 · 只存本机私有目录</string>
+    <string name="usage_diag_loading">读取崩溃记录…</string>
+    <string name="usage_diag_export_all">导出全部</string>
+    <string name="usage_diag_clear">清空记录</string>
+    <string name="usage_diag_share">分享</string>
+    <string name="usage_diag_clear_title">清空崩溃记录？</string>
+    <string name="usage_diag_clear_msg">将删除 %1$d 份记录（含上次崩溃现场与全部备份），删除后无法恢复。</string>
+    <string name="usage_diag_clear_confirm">清空</string>
+    <string name="usage_diag_empty_title">没有崩溃记录</string>
+    <string name="usage_diag_empty_hint">崩溃时自动写到 App 私有目录，不会外发；App 正常运行时这里一直是空的。</string>
+
+    <!-- 插件中心 PluginStoreScreen -->
+    <string name="usage_plugin_title">插件</string>
+    <string name="usage_plugin_subtitle">%1$d 个已安装 · 与完整面板同一份数据</string>
+    <string name="usage_plugin_install">安装插件</string>
+    <string name="usage_plugin_loading">读取插件列表…</string>
+    <string name="usage_plugin_load_failed">插件列表读取失败</string>
+    <string name="usage_plugin_bun_warn">本机没有 Bun：首次安装会先下载它（可能几分钟）。轻量包已关闭插件宿主，装了也不会生效。</string>
+    <string name="usage_plugin_host_error">插件宿主报错：%1$s</string>
+    <string name="usage_plugin_empty_title">还没有安装插件</string>
+    <string name="usage_plugin_empty_hint">点右上角 ＋ 用 npm 包名 / github:owner/repo / 本地路径安装。</string>
+    <string name="usage_plugin_spec_label">npm 包名 / github:owner/repo / 路径</string>
+    <string name="usage_plugin_installing_hint">正在安装…首次可能要下载 Bun，请稍候</string>
+    <string name="usage_plugin_installing">安装中…</string>
+    <string name="usage_plugin_install_btn">安装</string>
+    <string name="usage_plugin_uninstall_title">卸载插件</string>
+    <string name="usage_plugin_uninstall_msg">将卸载「%1$s」（%2$s）。它登录的供应商与配置会一并移除。</string>
+    <string name="usage_plugin_uninstall">卸载</string>
+    <string name="usage_plugin_badge_disabled">已停用</string>
+    <string name="usage_plugin_logged_in">登录：%1$s</string>
+    <string name="usage_plugin_enable">启用</string>
+    <string name="usage_plugin_disable">停用</string>
+
+    <!-- i18n 收尾：非 composable 文案（AppStrings.g） -->
+    <string name="usage_export_done_days">已导出 %1$d 天明细</string>
+    <string name="usage_export_failed">导出失败</string>
+    <string name="usage_export_done_rows">已导出 %1$d 行</string>
+    <string name="usage_log_export_empty">没有可导出的日志</string>
+    <string name="usage_log_export_done_filtered">已导出筛选后的 %1$d 行</string>
+    <string name="usage_log_export_done">已导出 %1$d 行日志</string>
+    <string name="usage_plugin_op_failed">操作失败：%1$s</string>
+    <string name="usage_plugin_install_submitted">已提交安装</string>
+    <string name="usage_plugin_install_failed">安装失败：%1$s</string>
+    <string name="usage_plugin_uninstall_failed">卸载失败：%1$s</string>
+    <string name="usage_diag_read_failed">读取失败，文件可能已被清理</string>
+    <string name="usage_diag_read_failed_paren">(读取失败，文件可能已被清理)</string>
+    <string name="usage_diag_export_empty">没有可导出的崩溃记录</string>
+    <string name="usage_diag_copied">已复制到剪贴板</string>
+    <string name="usage_diag_share_subject">Magpie 崩溃记录 %1$s</string>
+    <string name="usage_diag_cleared">已清空 %1$d 份记录</string>
+    <string name="usage_diag_clear_empty">没有可清空的文件</string>
+    <string name="usage_diag_time_unknown">时间未知</string>
+    <string name="usage_diag_export_header"># Magpie 崩溃记录\n</string>
+    <string name="usage_diag_export_time_label">导出时间：</string>
+    <string name="usage_diag_export_summary">共 %1$d 份 · 已自动脱敏常见凭据，但仍请自行检查后再外发\n\n</string>
+    <string name="usage_diag_export_open_failed">导出失败：无法打开目标文件</string>
+    <string name="usage_diag_export_done">已导出 %1$d 份崩溃记录</string>
+    <string name="usage_diag_export_error">导出失败：%1$s</string>
+    <string name="usage_diag_share_chooser">分享崩溃记录</string>
+    <string name="usage_diag_too_large">记录太大，请用『导出全部』</string>
+    <string name="usage_diag_no_share_app">没有可用的分享应用</string>
+
+    <!-- 按天明细表（DayTable） -->
+    <string name="usage_day_table_title">按天明细</string>
+    <string name="usage_day_table_summary">%1$d 天 · %2$d 次</string>
+    <string name="usage_col_day">日期</string>
+    <string name="usage_col_req">请求</string>
+    <string name="usage_col_ok">成功</string>
+    <string name="usage_col_fail">失败</string>
+    <string name="usage_col_in_tok">入tok</string>
+    <string name="usage_col_out_tok">出tok</string>
+
+    <!-- 供应商增删（ProvidersViewModel 非 composable 提示） -->
+    <string name="usage_provider_added">已添加 %1$s</string>
+    <string name="usage_provider_deleted">已删除 %1$s</string>
+    <string name="usage_provider_action_failed">失败：%1$s</string>
+
+</resources>

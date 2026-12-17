@@ -22,6 +22,25 @@ object LogBus {
     private val ring = ArrayDeque<String>(MAX_LINES)
     private val lock = Any()
 
+    // —— 落盘：写到外部私有目录，杀进程也不丢现场（便于排查「后台失效」到底发生了什么）——
+    private var sink: java.io.File? = null
+    private val fileLock = Any()
+
+    /** 设定落盘文件（App.onCreate 里调用，指向 getExternalFilesDir 下的 magpie-app.log）。 */
+    fun initFileSink(file: java.io.File) { sink = file }
+
+    private fun appendFile(l: String) {
+        val f = sink ?: return
+        try {
+            synchronized(fileLock) {
+                if (f.length() > 2L * 1024 * 1024) {
+                    runCatching { f.renameTo(java.io.File(f.path + ".1")) }
+                }
+                f.appendText(System.currentTimeMillis().toString() + " " + l + "\n")
+            }
+        } catch (_: Exception) { }
+    }
+
     fun emit(line: String) {
         val l = line.trimEnd('\n', '\r')
         if (l.isEmpty()) return
@@ -30,6 +49,7 @@ object LogBus {
             if (ring.size >= MAX_LINES) ring.removeFirst()
             ring.addLast(l)
         }
+        appendFile(l)
     }
 
     fun clear() {

@@ -27,12 +27,15 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.Settings
@@ -170,8 +173,8 @@ fun PanelScreen(nav: NavController) {
             override fun onReceivedError(v: WebView?, req: WebResourceRequest?, err: WebResourceError?) {
                 if (req?.isForMainFrame == true) {
                     loading.value = false
-                    errorText.value = err?.description?.toString()?.ifBlank { "无法连接网关面板" }
-                        ?: "无法连接网关面板"
+                    errorText.value = err?.description?.toString()?.ifBlank { AppStrings.g(R.string.panel_webview_connect_failed) }
+                        ?: AppStrings.g(R.string.panel_webview_connect_failed)
                 }
             }
 
@@ -209,10 +212,10 @@ fun PanelScreen(nav: NavController) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("magpie 面板", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(stringResource(R.string.panel_webview_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         // 原生化：不再暴露 127.0.0.1:3430 这种地址，改成 App 化文案
                         Text(
-                            "本地服务",
+                            stringResource(R.string.panel_webview_subtitle),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -225,13 +228,13 @@ fun PanelScreen(nav: NavController) {
                         val wv = webViewState.value
                         if (wv != null && wv.canGoBack()) wv.goBack() else nav.popBackStack()
                     }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.panel_cd_back))
                     }
                 },
                 actions = {
                     if (canGoBack.value) {
                         IconButton(onClick = { webViewState.value?.goBack() }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "网页后退")
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.panel_webview_back))
                         }
                     }
                     IconButton(onClick = {
@@ -240,7 +243,7 @@ fun PanelScreen(nav: NavController) {
                         firstLoad.value = true
                         webViewState.value?.reload()
                     }) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.panel_cd_refresh))
                     }
                 },
             )
@@ -312,7 +315,7 @@ fun PanelScreen(nav: NavController) {
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            "面板没有响应",
+                            stringResource(R.string.panel_webview_no_response),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
@@ -325,19 +328,19 @@ fun PanelScreen(nav: NavController) {
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "确认网关在运行（首页状态卡），或到设置里改面板端口。",
+                            stringResource(R.string.panel_webview_no_response_hint),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { nav.popBackStack() }) { Text("回首页") }
+                            OutlinedButton(onClick = { nav.popBackStack() }) { Text(stringResource(R.string.panel_webview_home)) }
                             Button(onClick = {
                                 errorText.value = null
                                 loading.value = true
                                 webViewState.value?.reload()
-                            }) { Text("重试") }
+                            }) { Text(stringResource(R.string.panel_retry)) }
                         }
                     }
                 }
@@ -346,10 +349,10 @@ fun PanelScreen(nav: NavController) {
             pendingExternal.value?.let { url ->
                 AlertDialog(
                     onDismissRequest = { pendingExternal.value = null },
-                    title = { Text("外部链接") },
+                    title = { Text(stringResource(R.string.panel_webview_external_title)) },
                     text = {
                         Text(
-                            "${hostOf(url) ?: url}\n\n会留在 App 内打开（不跳浏览器）。",
+                            stringResource(R.string.panel_webview_external_msg, hostOf(url) ?: url),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     },
@@ -357,11 +360,11 @@ fun PanelScreen(nav: NavController) {
                         TextButton(onClick = {
                             val u = url
                             pendingExternal.value = null
-                            webViewState.value?.loadUrl(u)
-                        }) { Text("留在 App 内打开") }
+                            navigator.openInApp(u)
+                        }) { Text(stringResource(R.string.panel_webview_external_ok)) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { pendingExternal.value = null }) { Text("取消") }
+                        TextButton(onClick = { pendingExternal.value = null }) { Text(stringResource(R.string.panel_cancel)) }
                     },
                 )
             }
@@ -399,6 +402,46 @@ private class PanelNavigator(
 
     enum class Kind { LOCAL, EXTERNAL, INTERNAL, BLOCKED }
 
+    /**
+     * 用户点「留在 App 内打开」后的短暂放行窗口（毫秒）。期间所有外链直接原地加载、不再弹确认。
+     * 为什么需要：确认后我们 loadUrl(url)，但目标页常有跳转/302，会再次触发 shouldOverrideUrlLoading
+     * 被 intercept 判为 EXTERNAL → 又弹一次窗、加载被拦 = 点了像没反应。窗口期让整段导航走完。
+     */
+    private var allowExternalUntil = 0L
+
+    /** 确认在 App 内打开：开窗口后加载（期间跳过 EXTERNAL 拦截）。 */
+    fun openInApp(url: String) {
+        allowExternalUntil = android.os.SystemClock.elapsedRealtime() + 4000
+        webView.value?.loadUrl(url)
+    }
+
+    fun intercept(view: WebView, url: String): Boolean {
+        if (android.os.SystemClock.elapsedRealtime() < allowExternalUntil) return false
+        return when (classify(url)) {
+            Kind.LOCAL, Kind.INTERNAL -> false
+            Kind.EXTERNAL -> {
+                pending.value = url
+                true
+            }
+            Kind.BLOCKED -> {
+                toast(AppStrings.g(R.string.panel_webview_unsupported, schemeOf(url) ?: "unknown"))
+                true
+            }
+        }
+    }
+
+    /** 新窗口请求：必须由 App 自己加载，不能回落到系统浏览器。 */
+    fun captureWindow(url: String) {
+        if (android.os.SystemClock.elapsedRealtime() < allowExternalUntil) {
+            webView.value?.loadUrl(url); return
+        }
+        when (classify(url)) {
+            Kind.LOCAL, Kind.INTERNAL -> webView.value?.loadUrl(url)
+            Kind.EXTERNAL -> pending.value = url
+            Kind.BLOCKED -> toast(AppStrings.g(R.string.panel_webview_unsupported, schemeOf(url) ?: "unknown"))
+        }
+    }
+
     fun classify(raw: String): Kind {
         val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return Kind.BLOCKED
         val scheme = uri.scheme?.lowercase() ?: return Kind.INTERNAL // 相对路径：WebView 自己解析
@@ -409,31 +452,6 @@ private class PanelNavigator(
             }
             scheme == "javascript" || scheme == "about" || scheme == "data" || scheme == "blob" -> Kind.INTERNAL
             else -> Kind.BLOCKED
-        }
-    }
-
-    /**
-     * 页面发起的导航。返回 true = 由我们处理（外链弹确认、非法 scheme 丢弃），
-     * 返回 false = 交给 WebView 自己在原地加载（本机页面 / 内联 scheme）。
-     */
-    fun intercept(view: WebView, url: String): Boolean = when (classify(url)) {
-        Kind.LOCAL, Kind.INTERNAL -> false
-        Kind.EXTERNAL -> {
-            pending.value = url
-            true
-        }
-        Kind.BLOCKED -> {
-            toast("App 内不支持该链接：${schemeOf(url) ?: "unknown"}")
-            true
-        }
-    }
-
-    /** 新窗口请求：必须由 App 自己加载，不能回落到系统浏览器。 */
-    fun captureWindow(url: String) {
-        when (classify(url)) {
-            Kind.LOCAL, Kind.INTERNAL -> webView.value?.loadUrl(url)
-            Kind.EXTERNAL -> pending.value = url
-            Kind.BLOCKED -> toast("App 内不支持该链接：${schemeOf(url) ?: "unknown"}")
         }
     }
 
@@ -557,6 +575,29 @@ private fun injectNativeCss(view: WebView) {
         .modal{background:rgba(0,0,0,.34);contain:layout paint style}
         /* .pop 浮层同理：菜单弹出时不再靠大阴影撑层次 */
         .pop{box-shadow:0 0 0 1px var(--line), 0 4px 14px rgba(0,0,0,.16)!important}
+
+        /* (7) 进一步降卡（性能，不改变交互语义）：
+           a) 全局把 transition 时长压到 0.01s —— 刻意不用 transition:none：
+              仍是有限时长，transitionend/transitioncancel 照常触发，依赖「过渡结束再做后续」
+              的开关/折叠/收起逻辑不受影响，只是视觉上几乎即时、更跟手。app.css 有 240 处
+              transition，多为 hover / 展开 / 高亮渐变，这是切页与悬浮时最主要的逐帧重绘来源之一。
+           b) 刻意【不】整体压 animation-duration：app.css 里有大量 infinite 循环动画
+              （.icon.spin / .skeleton 的 skeleton-shift / .sk-bird 的 sk-flap / .si-bar 的
+              si-sweep / .tdot 等），把它们的 duration 也压到 0.01s 会变成每秒上百圈/上百次位移，
+              skeleton-shift 还是 background-position 的「绘制型」动画，会引发持续满帧重绘 —— 反而
+              更卡更耗电、还闪。这些较重的「有限入场」动画已由 app.css 自带的
+              prefers-reduced-motion 规则（本页 matchMedia 已强制为真）降级为短淡入，无需再压。
+           c) will-change:auto!important：撤销 app.css 里 6 处常驻 will-change:transform
+              （.nav-top-hl / .nav-hl / .rail-thumb / 两处 .dragging）造成的图层膨胀。图层过多会
+              超出 WebView 纹理上限，被强制回退软件光栅化（正是「卡+闪」来源）；改回 auto 后浏览器
+              按需临时提升，不再长期占纹理，小元素的 transform 动画依旧正常。
+           d) html scroll-behavior:auto：关掉平滑滚动插值，长列表滚到底不再每帧插值重绘。 */
+        *, *::before, *::after{
+          transition-duration:0.01s!important;
+          transition-delay:0s!important;
+          will-change:auto!important;
+        }
+        html{scroll-behavior:auto!important}
 
         /* (5) 原样保留：滚动条隐藏 + 隐藏 footer/页脚里指向 http(s) 的外链 */
         ::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}

@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Panel native pages: shared -->
+    <string name="panel_cd_back">Back</string>
+    <string name="panel_cd_refresh">Refresh</string>
+    <string name="panel_retry">Retry</string>
+    <string name="panel_cancel">Cancel</string>
+    <string name="panel_delete">Delete</string>
+    <string name="panel_ok">OK</string>
+    <string name="panel_save">Save</string>
+    <string name="panel_name">Name</string>
+    <string name="panel_cd_actions">Actions</string>
+    <string name="panel_status_disabled">Disabled</string>
+    <string name="panel_status_ready">Ready</string>
+    <string name="panel_status_not_ready">Not ready</string>
+    <string name="panel_no_host">(no host)</string>
+    <string name="panel_addr_label">Host</string>
+    <string name="panel_preset_label">Preset</string>
+    <string name="panel_billing_label">Billing</string>
+    <string name="panel_billing_suffix">Billing %1$s</string>
+    <string name="panel_direct_suffix">Direct</string>
+    <string name="panel_badge_off">Off</string>
+    <string name="panel_read_failed">Failed to load</string>
+    <string name="panel_cd_up">Move up</string>
+    <string name="panel_cd_down">Move down</string>
+
+    <!-- Panel overview -->
+    <string name="panel_title">Panel</string>
+    <string name="panel_sub_connecting">Connecting</string>
+    <string name="panel_sub_refreshing">Refreshing models</string>
+    <string name="panel_sub_cached">Cached · tap refresh to update</string>
+    <string name="panel_sub_local_running">Local service · Running</string>
+    <string name="panel_loading_status">Loading panel state…</string>
+    <string name="panel_agents_title">Connected agents (%1$d)</string>
+    <string name="panel_active_title">Active clients</string>
+    <string name="panel_recent_title">Recent requests</string>
+    <string name="panel_btn_quota">Quota</string>
+    <string name="panel_btn_forecast">Forecast</string>
+    <string name="panel_btn_compare">Compare</string>
+    <string name="panel_btn_keys">Keys</string>
+    <string name="panel_btn_providers">Providers</string>
+    <string name="panel_btn_all_features">All features</string>
+    <string name="panel_summary_served">Served models</string>
+    <string name="panel_summary_active_clients">Active clients</string>
+    <string name="panel_today_title">Today usage</string>
+    <string name="panel_today_no_req">No requests yet</string>
+    <string name="panel_today_req">Requests</string>
+    <string name="panel_today_fail">Failed</string>
+    <string name="panel_today_in">In</string>
+    <string name="panel_today_out">Out</string>
+    <string name="panel_today_last_error">Latest error %1$s %2$d · fail rate %3$s%%</string>
+    <string name="panel_today_fail_rate">Fail rate %1$s%%</string>
+    <string name="panel_recent_empty">No request records yet</string>
+    <string name="panel_recent_collapse">Collapse</string>
+    <string name="panel_recent_expand_all">Show all %1$d</string>
+    <string name="panel_active_empty">No client requests recently</string>
+    <string name="panel_active_count">%1$d reqs</string>
+    <string name="panel_agent_wired">Connected</string>
+    <string name="panel_agent_cli_missing">CLI not installed</string>
+    <string name="panel_agent_not_wired">Not connected · %1$s</string>
+    <string name="panel_agent_stale">Stale process %1$d</string>
+    <string name="panel_agent_models">Models %1$d</string>
+    <string name="panel_agent_model_count">%1$d models</string>
+    <string name="panel_agent_disconnect">Disconnect</string>
+    <string name="panel_agent_connect">Connect magpie</string>
+    <string name="panel_agent_copy_cmd">Copy launch command</string>
+    <string name="panel_agent_reapply">Rewrite config (reapply)</string>
+    <string name="panel_error_title">Failed to load panel state</string>
+    <string name="panel_error_open_web">Use WebView panel</string>
+
+    <!-- Account quota -->
+    <string name="panel_accounts_title">Account quota</string>
+    <string name="panel_accounts_export_cd">Export CSV</string>
+    <string name="panel_accounts_loading">Loading account quota…</string>
+    <string name="panel_accounts_no_endpoint_title">This magpie version has no quota API</string>
+    <string name="panel_accounts_no_endpoint_desc">This magpie version lacks the /api/usage/quotas endpoint; upgrade and check again.</string>
+    <string name="panel_accounts_empty_title">No account quota to show</string>
+    <string name="panel_accounts_empty_desc">Quota comes from provider accounts; connect accounts in the panel first.</string>
+    <string name="panel_accounts_footer">Same data as the full panel (/api/usage/quotas), read-only.</string>
+    <string name="panel_accounts_error_title">Failed to load quota</string>
+    <string name="panel_filter_all">All</string>
+    <string name="panel_filter_near_limit">Near limit</string>
+    <string name="panel_filter_error">Has error</string>
+    <string name="panel_filter_empty_title">Nothing matches</string>
+    <string name="panel_filter_empty_desc">Tap All to see every account.</string>
+
+    <!-- Usage forecast -->
+    <string name="panel_forecast_title">Usage forecast</string>
+    <string name="panel_forecast_sub">Estimated from recent rate · local usage.jsonl</string>
+    <string name="panel_forecast_loading">Reading usage.jsonl…</string>
+    <string name="panel_forecast_failed">Usage stats failed</string>
+    <string name="panel_forecast_mode_title">Forecast basis</string>
+    <string name="panel_forecast_mode_24h">Last 24h rate</string>
+    <string name="panel_forecast_mode_7d">7-day daily avg</string>
+    <string name="panel_forecast_today_req">Requests today</string>
+    <string name="panel_forecast_today_req_caption">OK %1$s · Failed %2$s</string>
+    <string name="panel_forecast_month_est">Projected this month</string>
+    <string name="panel_forecast_month_value">~%1$s</string>
+    <string name="panel_forecast_month_caption">±25%%: %1$s ~ %2$s</string>
+    <string name="panel_forecast_limit_title">To daily limit</string>
+    <string name="panel_forecast_limit_none">No daily limit set</string>
+    <string name="panel_forecast_limit_none_caption">Enable the daily request limit in settings to see remaining requests and hours to the limit</string>
+    <string name="panel_forecast_limit_reached">Daily limit reached</string>
+    <string name="panel_forecast_limit_reached_caption">Today %1$s / %2$s requests</string>
+    <string name="panel_forecast_limit_remain">%1$s requests left</string>
+    <string name="panel_forecast_hours_to_limit">~%1$s to limit</string>
+    <string name="panel_forecast_rate_insufficient">Rate too low to estimate hours</string>
+    <string name="panel_forecast_limit_caption">Daily limit %1$s · %2$s</string>
+    <string name="panel_forecast_week_title">Daily requests over last 7 days</string>
+    <string name="panel_forecast_detail_title">Today detail</string>
+    <string name="panel_forecast_ok">OK</string>
+    <string name="panel_forecast_fail">Failed</string>
+    <string name="panel_forecast_per_hour">Avg/hour</string>
+    <string name="panel_forecast_detail_line">7-day avg ≈ %1$s req/day · %2$s elapsed today</string>
+    <string name="panel_forecast_notes_title">How numbers are computed</string>
+    <string name="panel_forecast_note_rate">Today rate = today requests ÷ %1$s elapsed (min 0.5h)</string>
+    <string name="panel_forecast_note_day7">7-day avg ≈ %1$s req/day (today scaled to a full day)</string>
+    <string name="panel_forecast_note_month_7d">Month projection ≈ 7-day avg × days in month, ±25％ range</string>
+    <string name="panel_forecast_note_limit_7d">To daily limit = max(0, daily limit − today requests); remaining hours = remaining requests ÷ (7-day avg ÷ 24)</string>
+    <string name="panel_forecast_note_month_24h">Month projection ≈ today 24h rate × 24 × days in month, ±25％ range</string>
+    <string name="panel_forecast_note_limit_24h">To daily limit = max(0, daily limit − today requests); remaining hours = remaining requests ÷ today rate</string>
+    <string name="panel_forecast_footer">Data comes from local usage.jsonl; no pricing, estimated by request count. Forecast uses recent rate, for reference only.</string>
+
+    <!-- Gateway keys -->
+    <string name="panel_keys_title">Gateway keys</string>
+    <string name="panel_keys_sub">%1$d keys · same data as full panel</string>
+    <string name="panel_keys_loading">Loading keys…</string>
+    <string name="panel_keys_failed">Failed to load keys</string>
+    <string name="panel_keys_add_cd">Add key</string>
+    <string name="panel_keys_secret_copied">New key copied to clipboard, shown only once:</string>
+    <string name="panel_keys_rename_title">Rename key</string>
+    <string name="panel_keys_add_title">Add key</string>
+    <string name="panel_keys_add_hint">A plaintext key is shown once after creation; copy and save it right away.</string>
+    <string name="panel_keys_creating">Creating…</string>
+    <string name="panel_keys_create">Create</string>
+    <string name="panel_keys_delete_title">Delete key</string>
+    <string name="panel_keys_delete_msg">Will delete %1$s. Clients using this key stop working immediately. This cannot be undone.</string>
+    <string name="panel_keys_badge_lan">LAN default</string>
+    <string name="panel_keys_models_all">All models</string>
+    <string name="panel_keys_models_limited">Limited to %1$d models</string>
+    <string name="panel_keys_menu_rename">Rename</string>
+    <string name="panel_keys_menu_enable">Enable</string>
+    <string name="panel_keys_menu_disable">Disable</string>
+    <string name="panel_keys_menu_rotate">Rotate key</string>
+
+    <!-- Providers -->
+    <string name="panel_providers_title">Providers</string>
+    <string name="panel_providers_sub">%1$d upstreams · tap a row to manage</string>
+    <string name="panel_providers_loading">Loading providers…</string>
+    <string name="panel_providers_failed">Failed to load providers</string>
+    <string name="panel_providers_hint">Tap a row to enable/disable, test connectivity, or delete; to add a provider or change name/key/host use the full panel. Adjust upstream order in Route policy.</string>
+    <string name="panel_providers_placeholder_title">No provider selected</string>
+    <string name="panel_providers_placeholder_desc">Pick a provider from the list to enable/disable, test connectivity, or delete it here.</string>
+
+    <!-- Provider: edit / detail -->
+    <string name="panel_provider_enable">Enable this provider</string>
+    <string name="panel_provider_disable">Disable this provider</string>
+    <string name="panel_provider_testing">Testing…</string>
+    <string name="panel_provider_processing">Working…</string>
+    <string name="panel_provider_test">Connectivity test</string>
+    <string name="panel_provider_delete">Delete this provider</string>
+    <string name="panel_provider_no_result">No results returned.</string>
+    <string name="panel_provider_edit_footer">To rename, change API key/host, or add a provider: these need the full supplier form (many preset fields), use the full panel → Providers. This page only handles enable/disable, connectivity test, and delete.</string>
+    <string name="panel_provider_delete_title">Delete provider</string>
+    <string name="panel_provider_delete_msg">Will delete the config for %1$s. Agents using its models may switch to another provider or the default model. This cannot be undone.</string>
+
+    <!-- Route policy -->
+    <string name="panel_route_title">Route policy</string>
+    <string name="panel_route_sub">Order = upstream attempt priority</string>
+    <string name="panel_route_loading">Loading provider order…</string>
+    <string name="panel_route_hint">Providers higher up are tried first; later ones are used only after earlier ones fail or run out of quota. Disabled providers keep their config but do not participate in ordering or dispatch.</string>
+
+    <!-- Quota area (finish) -->
+    <string name="panel_quota_no_balance_info">No balance info</string>
+    <string name="panel_quota_unknown_account">Unknown account</string>
+    <string name="panel_quota_kind_subscription">Subscription</string>
+    <string name="panel_quota_kind_plan">Plan</string>
+    <string name="panel_quota_kind_balance">Balance</string>
+    <string name="panel_quota_wallet_remaining">%1$s%2$s remaining</string>
+    <string name="panel_quota_date_pattern">MMM d HH:mm</string>
+    <string name="panel_quota_reset_soon">Resets soon</string>
+    <string name="panel_quota_reset_minutes">Resets in %1$d min</string>
+    <string name="panel_quota_reset_hours">Resets in %1$d h</string>
+    <string name="panel_quota_reset_days">Resets in %1$d d</string>
+    <string name="panel_quota_counts_total">%1$d accounts</string>
+    <string name="panel_quota_counts_ok">%1$d OK</string>
+    <string name="panel_quota_counts_warn">%1$d tight</string>
+    <string name="panel_quota_counts_failed">%1$d failed</string>
+    <string name="panel_quota_counts_info">%1$d no info</string>
+    <string name="panel_quota_expand_all">Show all</string>
+    <string name="panel_quota_last_read">Last read %1$s</string>
+    <string name="panel_quota_window">Window</string>
+    <string name="panel_quota_unlimited">Unlimited</string>
+    <string name="panel_quota_used">Used %1$s</string>
+    <string name="panel_quota_runs_out">Runs out at %1$s</string>
+    <string name="panel_quota_loading">Loading</string>
+    <string name="panel_quota_used_up">Used up</string>
+    <string name="panel_quota_status_ok">OK</string>
+    <string name="panel_quota_group_title">%1$d accounts %2$s</string>
+    <string name="panel_quota_collapse_accounts">Collapse accounts</string>
+    <string name="panel_quota_expand_accounts">Show %1$d accounts</string>
+    <string name="panel_quota_balance_shared">Balance %1$s (shared, not double-counted)</string>
+    <string name="panel_quota_balance">Balance %1$s</string>
+    <string name="panel_quota_keys_with_balance">%1$d keys · balance %2$s</string>
+    <string name="panel_quota_keys">%1$d keys</string>
+    <string name="panel_quota_trend_days">Last %1$d days</string>
+    <string name="panel_quota_trend_to_now">→ now</string>
+    <string name="panel_quota_light_hint">This is the lite build · it has no JS plugin runtime, so the plugin host is turned off (to avoid repeated bun download failures); quota for plugin-based providers cannot be read — install the standard build if you need plugins</string>
+    <string name="panel_quota_got_it">Got it</string>
+
+    <!-- Duration / relative time -->
+    <string name="panel_dur_minutes">%1$s min</string>
+    <string name="panel_dur_hours">%1$s h</string>
+    <string name="panel_dur_days">%1$s d</string>
+    <string name="panel_ago_just_now">Just now</string>
+    <string name="panel_ago_minutes">%1$d min ago</string>
+    <string name="panel_ago_hours">%1$d h ago</string>
+    <string name="panel_ago_days">%1$d d ago</string>
+
+    <!-- Keys / Provider / Route / Accounts callback strings (finish) -->
+    <string name="panel_keys_rotate_title">Key rotated</string>
+    <string name="panel_keys_created_title">Key created</string>
+    <string name="panel_keys_toast_copied">New key copied</string>
+    <string name="panel_keys_toast_add_failed">Add failed: %1$s</string>
+    <string name="panel_keys_toast_delete_failed">Delete failed: %1$s</string>
+    <string name="panel_provider_err_no_id">No provider specified. Open it from the Providers list; use the full panel to add one.</string>
+    <string name="panel_provider_err_not_found">Provider not found (it may have been deleted).</string>
+    <string name="panel_provider_toast_enabled">Enabled</string>
+    <string name="panel_provider_toast_action_failed">Action failed: %1$s</string>
+    <string name="panel_provider_toast_deleted">Deleted</string>
+    <string name="panel_provider_toast_delete_failed">Delete failed: %1$s</string>
+    <string name="panel_provider_queued">queued: %1$s</string>
+    <string name="panel_route_toast_save_failed">Save failed: %1$s</string>
+    <string name="panel_accounts_toast_exported">Exported %1$d rows</string>
+    <string name="panel_accounts_toast_export_failed">Export failed</string>
+    <string name="panel_accounts_toast_refresh_failed">Refresh failed: %1$s</string>
+    <string name="panel_unknown_error">Unknown error</string>
+
+    <!-- Native WebView panel page (PanelScreen) -->
+    <string name="panel_webview_title">magpie panel</string>
+    <string name="panel_webview_subtitle">Local service</string>
+    <string name="panel_webview_back">Go back</string>
+    <string name="panel_webview_connect_failed">Cannot connect to the gateway panel</string>
+    <string name="panel_webview_no_response">The panel is not responding</string>
+    <string name="panel_webview_no_response_hint">Make sure the gateway is running (see the Home status card), or change the panel port in Settings.</string>
+    <string name="panel_webview_home">Home</string>
+    <string name="panel_webview_external_title">External link</string>
+    <string name="panel_webview_external_msg">%1$s\n\nWill open inside the app (not in a browser).</string>
+    <string name="panel_webview_external_ok">Open in app</string>
+    <string name="panel_webview_unsupported">Link not supported in app: %1$s</string>
+</resources>

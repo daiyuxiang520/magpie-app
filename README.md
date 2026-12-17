@@ -34,6 +34,18 @@ magpie 是一个把多家 AI 供应商统一到一个订阅式 API 里的网关�
 - 自动携带面板访问 key 打开，底部加载进度条，支持刷新与网页级返回。
 - 返回键优先让网页后退，退无可退才离开面板。
 
+### 原生数据页
+
+把完整面板里最常用的能力做成原生页，直接读写面板后端（`/api/...`），与 WebView 面板共用同一份数据，改完两边同步：
+
+- **账号额度 / 用量预测 / 模型对比**：按供应商合并账号卡并去重共享额度、7 天趋势线、用量预测、P95 延迟与成功率对比。
+- **网关密钥**（`GET /api/caller-keys`）：新增、删除、重命名、启用/停用、轮换密钥；新增与轮换返回的新明文只在弹窗展示一次并自动复制到剪贴板。
+- **供应商**（`/api/providers`）：启用/停用（`/api/provider/{on|off}`）、连通性测试（`/api/provider/test`，按检测字段渲染）、删除（`/api/providers/delete`）；列表行可点进编辑页。刻意不做「新增供应商 / 改字段」——那需要完整表单，误改会破坏现有配置，留给完整面板。
+- **路由策略**（`POST /api/providers/arrange`）：上下移动供应商调整顺序，顺序即上游尝试优先级，与面板拖拽是同一份数据。
+- **插件中心**（`GET /api/plugins` + `POST /api/plugins/{op}`）：真实列出已安装插件、安装（npm 包名 / `github:owner/repo` / 本地路径）、卸载、启用/停用；首次安装会先下载 Bun（可能几分钟），轻量包已关插件宿主、装了也不生效，页内有提示。
+
+> 另有基于 `providers.json` 与 `magpie provider` 命令的旧供应商页（见下节）；两者数据同源，原生数据页改的是面板那份。
+
 ### 供应商管理
 
 - 直接读取 magpie 的 `providers.json` 展示供应商列表，API Key 默认脱敏显示。
@@ -60,7 +72,7 @@ magpie 是一个把多家 AI 供应商统一到一个订阅式 API 里的网关�
 - **开机自启**：默认开启，设备重启、应用更新、解锁后自动拉起。
 - **局域网访问**：默认关闭；开启后监听所有网卡，同网段设备可访问面板与网关。
 - **访问密钥**：面板 key 自动生成 32 位随机串，可复制、可重置；网关密钥可从 magpie 面板创建的 `caller-keys.json` 中读取并一键填入，也可手动粘贴，支持通过 `/v1/models` 测试连接。
-- **后台保活**：显示电池优化豁免与悬浮窗权限状态，提供一键跳转；提供厂商自启动白名单入口与应用详情入口。
+- **后台保活**：「保活体检」一处集中显示常驻悬浮图层、忽略电池优化、精确闹钟、通知权限四项状态与一键跳转，并额外显示 ColorOS 冻结器（`cached_apps_freezer`）当前值与 App Standby 档位；另提供厂商自启动白名单入口与应用详情入口。
 
 ### App 自更新
 
@@ -88,6 +100,19 @@ magpie 是一个把多家 AI 供应商统一到一个订阅式 API 里的网关�
 | 加固 | 1×1 透明悬浮窗 | 常驻 | 需要悬浮窗权限，提升进程可见性、降低被冻结概率 |
 | 加固 | `PARTIAL_WAKE_LOCK` | 服务生命周期 | 锁屏/后台时保持 CPU 唤醒，保证网关持续响应 |
 | 加固 | 开机广播 | 开机 / 应用更新 / 解锁 | 按「开机自启」设置自动拉起 |
+
+### 国产 ROM 后台冻结（「挂久了会停」的真因）
+
+- 部分国产 ROM（ColorOS / MIUI / HyperOS 等）的 `cached_apps_freezer` 会冻结后台进程：被冻进程的端口仍 `LISTEN` 但不 `accept`，外部连接表现为超时；进程内看门狗也被一起冻住，代码层救不回来。
+- 修复在系统侧，用 adb 完成（关冻结器 + standby active + Doze 白名单）：
+  ```bash
+  adb shell settings put global cached_apps_freezer disabled   # 关冻结器
+  adb shell settings get  global cached_apps_freezer           # 回读核对
+  adb shell settings put global cached_apps_freezer default    # 还原
+  adb shell dumpsys deviceidle whitelist +com.usemagpie.app    # Doze 白名单
+  ```
+- App 内「设置 → 后台保活 → 保活体检」会显示冻结器当前值（`disabled` 为已关）与 Standby 档位，方便判断是否要在系统侧修复。
+- 代码层已加固：看门狗在「进程存活但面板连续 5 分钟无响应」时判定卡死并 `restartAsync()`（原只看进程存活会漏掉假死）。
 
 ## 架构
 
@@ -181,6 +206,25 @@ magpie-app/
 产物位于 `app/build/outputs/apk/release/`。
 
 > 若当前检出目录没有随附 Gradle Wrapper（`gradlew`），可在 Android Studio 中打开项目由 IDE 生成，或使用本机已安装的 Gradle 执行 `gradle assembleRelease`。
+
+### 构建与验证
+
+离线构建与验收命令（Linux / macOS，arm64 或 x86_64）：
+
+```bash
+export ANDROID_HOME=<Android SDK 路径>
+export GRADLE_USER_HOME=<Gradle 缓存路径>
+
+./gradlew :app:compileReleaseKotlin --offline --no-daemon   # 最快编译验证
+./gradlew :app:testDebugUnitTest   --offline --no-daemon    # 单测（14 个用例）
+./gradlew :app:assembleDebug       --offline --no-daemon    # CI 跑的就是这个
+
+./gradlew :app:assembleRelease -Pmagpie.dropBun=false --offline --no-daemon  # 标准包（含 Bun）
+./gradlew :app:assembleRelease -Pmagpie.dropBun=true  --offline --no-daemon  # 轻量包（剔除 Bun）
+```
+
+- 产物在 `app/build/outputs/apk/release/`；再用 `zipalign` 对齐、`apksigner` 签名。
+- 发布证书 SHA-256 应为 `1cede7e318f64238cff38814c646ce184ba15d2fb0c96a50e4edf3098da97e5d`（即 `1cede7e3…da97e5d`）；`apksigner verify` 对不上说明签名配置被改过。
 
 ### 签名配置
 

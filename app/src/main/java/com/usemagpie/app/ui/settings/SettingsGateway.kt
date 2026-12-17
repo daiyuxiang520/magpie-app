@@ -1,5 +1,7 @@
 package com.usemagpie.app.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -9,11 +11,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.usemagpie.app.BuildConfig
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.ui.theme.MagpieStatus
 import kotlinx.coroutines.launch
 
@@ -32,14 +38,14 @@ internal fun GatewayKeySection(
     val result by vm.testResult.collectAsStateWithLifecycle()
     var input by remember(savedKey) { mutableStateOf(savedKey) }
 
-    SectionCard(icon = Icons.Default.Key, title = "Agent 接入") {
+    SectionCard(icon = Icons.Default.Key, title = stringResource(R.string.gateway_agent_title)) {
         Text(
-            "任何兼容 OpenAI 接口的客户端都能接入：DSH Go、Claude Code、Codex、Cursor、Cline、Chatbox 等。",
+            stringResource(R.string.gateway_clients_hint),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "magpie 只认它自己开的密钥：面板 → 网关(Gateway) → 新建密钥，然后回来刷新。",
+            stringResource(R.string.settings_gateway_own_keys_hint),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -72,10 +78,10 @@ internal fun GatewayKeySection(
                             )
                         }
                         IconButton(onClick = {
-                            copyTo(ctx, k.secret); scope.launch { snackbar.showSnackbar("已复制 ${k.name}") }
-                        }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.ContentCopy, "复制", Modifier.size(16.dp)) }
+                            copyTo(ctx, k.secret); scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_key_copied, k.name)) }
+                        }, modifier = Modifier.size(34.dp)) { Icon(Icons.Default.ContentCopy, stringResource(R.string.settings_copy), Modifier.size(16.dp)) }
                         TextButton(onClick = { vm.setGatewayKey(k.secret); input = k.secret }) {
-                            Text("使用", style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(R.string.settings_gateway_use), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -84,17 +90,17 @@ internal fun GatewayKeySection(
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { vm.refreshKeys() }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                Text("刷新", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.settings_gateway_refresh), style = MaterialTheme.typography.labelMedium)
             }
             OutlinedButton(onClick = { vm.useFirstKey(); vm.refreshKeys() }, shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                Text("填入第一条", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.settings_gateway_fill_first), style = MaterialTheme.typography.labelMedium)
             }
         }
 
         OutlinedTextField(
             value = input,
             onValueChange = { input = it },
-            label = { Text("网关密钥", style = MaterialTheme.typography.labelSmall) },
+            label = { Text(stringResource(R.string.settings_gateway_key_label), style = MaterialTheme.typography.labelSmall) },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
             modifier = Modifier.fillMaxWidth(),
@@ -103,27 +109,27 @@ internal fun GatewayKeySection(
             Button(
                 onClick = {
                     vm.setGatewayKey(input)
-                    scope.launch { snackbar.showSnackbar("已保存，重启网关后生效") }
+                    scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_gateway_key_saved)) }
                 },
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
-            ) { Text("保存", style = MaterialTheme.typography.labelMedium) }
+            ) { Text(stringResource(R.string.settings_save), style = MaterialTheme.typography.labelMedium) }
             OutlinedButton(
                 onClick = { vm.testKey(input.ifBlank { savedKey }) },
                 enabled = !testing,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
-            ) { Text(if (testing) "测试中…" else "测试连接", style = MaterialTheme.typography.labelMedium) }
+            ) { Text(if (testing) stringResource(R.string.settings_gateway_testing) else stringResource(R.string.settings_gateway_test), style = MaterialTheme.typography.labelMedium) }
         }
         result?.let { r ->
             Text(
-                if (r.ok) "连接正常 · ${r.message}" else "连接失败 · ${r.message}",
+                if (r.ok) stringResource(R.string.settings_gateway_test_ok, r.message) else stringResource(R.string.settings_gateway_test_fail, r.message),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (r.ok) MagpieStatus.success else MaterialTheme.colorScheme.error,
             )
         }
         Text(
-            "http://${com.usemagpie.app.core.GatewayKeys.localIPv4() ?: "<手机IP>"}:$gatewayPort/v1",
+            "http://" + (com.usemagpie.app.core.GatewayKeys.localIPv4() ?: stringResource(R.string.settings_gateway_ip_placeholder)) + ":$gatewayPort/v1",
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -150,7 +156,7 @@ internal fun VersionSection(
         .state.collectAsStateWithLifecycle().value.feedUrl
     val hasFeed = feedUrl.isNotBlank()
 
-    SectionCard(icon = Icons.Default.SystemUpdate, title = "版本") {
+    SectionCard(icon = Icons.Default.SystemUpdate, title = stringResource(R.string.settings_section_version)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "v${vm.installedName} (${vm.installedCode})",
@@ -163,26 +169,35 @@ internal fun VersionSection(
             Spacer(Modifier.width(8.dp))
             val u = update
             val (txt, color) = when {
-                checking -> "检查中…" to MaterialTheme.colorScheme.onSurfaceVariant
-                u == null -> "未检查" to MaterialTheme.colorScheme.onSurfaceVariant
-                !u.ok -> if (hasFeed) "失败" to MaterialTheme.colorScheme.error
+                checking -> stringResource(R.string.settings_version_checking) to MaterialTheme.colorScheme.onSurfaceVariant
+                u == null -> stringResource(R.string.settings_version_unchecked) to MaterialTheme.colorScheme.onSurfaceVariant
+                !u.ok -> if (hasFeed) stringResource(R.string.settings_version_failed) to MaterialTheme.colorScheme.error
                          else "—" to MaterialTheme.colorScheme.onSurfaceVariant
-                u.hasUpdate -> "有新版本" to MaterialTheme.colorScheme.primary
-                else -> "已最新" to MagpieStatus.success
+                u.hasUpdate -> stringResource(R.string.settings_version_has_update) to MaterialTheme.colorScheme.primary
+                else -> stringResource(R.string.settings_version_latest) to MagpieStatus.success
             }
             Text(txt, style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
         }
+        // App 版本与内置网关版本分开显示（App 自有版本语义后，二者解耦）
+        Text(
+            stringResource(R.string.settings_version_builtin_gateway, BuildConfig.GATEWAY_VERSION),
+            style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         val u = update
         if (u != null && u.ok && u.hasUpdate) {
             Text(
-                "新版本 ${u.feed?.versionName ?: ""}，去首页点「立即更新」",
+                stringResource(R.string.settings_version_new_available, u.feed?.versionName ?: ""),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
         if (u != null && !u.ok && hasFeed) {
             Text(
-                "检查失败：${u.error ?: "未知"}",
+                stringResource(R.string.settings_version_check_fail, u.error ?: stringResource(R.string.settings_unknown)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
                 maxLines = 3,
@@ -195,10 +210,10 @@ internal fun VersionSection(
                 enabled = !checking,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (checking) "检查中…" else "检查更新", style = MaterialTheme.typography.labelMedium) }
+            ) { Text(if (checking) stringResource(R.string.settings_version_checking) else stringResource(R.string.home_check_update), style = MaterialTheme.typography.labelMedium) }
         } else {
             Text(
-                "此构建未内置更新源，不检查版本更新",
+                stringResource(R.string.settings_version_no_feed),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -219,16 +234,19 @@ internal fun GatewayUpdateSection(
     val progress by vm.gwProgress.collectAsStateWithLifecycle()
     val error by vm.gwError.collectAsStateWithLifecycle()
     val staged = remember(check) { com.usemagpie.app.core.GatewayUpdater.stagedVersion(ctx) }
+    val importPick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.importGateway(uri)
+    }
 
-    SectionCard(icon = Icons.Default.Memory, title = "网关二进制") {
+    SectionCard(icon = Icons.Default.Memory, title = stringResource(R.string.settings_section_gateway_bin)) {
         Text(
-            "只替换 magpie 程序本体，不重装 App。切换后自动重启网关，出问题可回退内置版本。",
+            stringResource(R.string.settings_gw_bin_desc),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Column(Modifier.fillMaxWidth()) {
             Text(
-                "当前 ${check?.current?.ifBlank { "—" } ?: "—"}",
+                stringResource(R.string.settings_gw_bin_current, check?.current?.ifBlank { "—" } ?: "—"),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1,
@@ -237,14 +255,14 @@ internal fun GatewayUpdateSection(
             val rel = check?.release
             if (rel != null) {
                 Text(
-                    "最新 ${rel.version}" + if (check?.hasUpdate == true) " · 可更新" else " · 已最新",
+                    stringResource(R.string.settings_gw_bin_latest, rel.version) + if (check?.hasUpdate == true) stringResource(R.string.settings_gw_bin_updatable) else stringResource(R.string.settings_gw_bin_latest_suffix),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (check?.hasUpdate == true) MaterialTheme.colorScheme.primary else MagpieStatus.success,
                 )
             }
             if (staged.isNotBlank()) {
                 Text(
-                    "已下载 $staged",
+                    stringResource(R.string.settings_gw_bin_downloaded, staged),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -258,7 +276,7 @@ internal fun GatewayUpdateSection(
                 progress = { p.coerceIn(0, 100) / 100f },
                 modifier = Modifier.fillMaxWidth().height(5.dp),
             )
-            Text("下载中 $p%", style = MaterialTheme.typography.labelSmall)
+            Text(stringResource(R.string.settings_gw_bin_downloading, p), style = MaterialTheme.typography.labelSmall)
         }
         error?.let {
             Text(
@@ -275,18 +293,22 @@ internal fun GatewayUpdateSection(
                 enabled = !checking && p == null,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
-            ) { Text(if (checking) "检查中…" else "检查", style = MaterialTheme.typography.labelMedium) }
+            ) { Text(if (checking) stringResource(R.string.settings_version_checking) else stringResource(R.string.settings_gw_bin_check), style = MaterialTheme.typography.labelMedium) }
             Button(
-                onClick = { vm.updateGateway(); scope.launch { snackbar.showSnackbar("下载完成后自动重启网关") } },
+                onClick = { vm.updateGateway(); scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_gw_update_started)) } },
                 enabled = check?.hasUpdate == true && p == null,
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
-            ) { Text(if (p != null) "下载中…" else "更新", style = MaterialTheme.typography.labelMedium) }
+            ) { Text(if (p != null) stringResource(R.string.settings_gw_bin_downloading_label) else stringResource(R.string.settings_gw_bin_update), style = MaterialTheme.typography.labelMedium) }
         }
         if (staged.isNotBlank()) {
             TextButton(onClick = {
-                vm.revertGateway(); scope.launch { snackbar.showSnackbar("已回到内置网关") }
-            }) { Text("回退内置版本", style = MaterialTheme.typography.labelMedium) }
+                vm.revertGateway(); scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.settings_toast_gw_reverted)) }
+            }) { Text(stringResource(R.string.settings_gw_bin_revert), style = MaterialTheme.typography.labelMedium) }
+        }
+        // 无需代理：把已在手机里的 magpie 二进制（如从电脑拷来的 v0.1.6462）导入并启用。
+        TextButton(onClick = { importPick.launch(arrayOf("*/*")) }) {
+            Text(stringResource(R.string.settings_gw_import_local), style = MaterialTheme.typography.labelMedium)
         }
     }
 }

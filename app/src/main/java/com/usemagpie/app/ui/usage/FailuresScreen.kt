@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.R
 
 private val RowShape = RoundedCornerShape(12.dp)
 
@@ -38,15 +40,15 @@ fun FailuresScreen(nav: NavController, vm: FailuresViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("失败明细") },
+                title = { Text(stringResource(R.string.usage_failures_title)) },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.usage_common_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { vm.load() }, enabled = !loading) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.usage_common_refresh))
                     }
                 },
             )
@@ -58,7 +60,7 @@ fun FailuresScreen(nav: NavController, vm: FailuresViewModel = viewModel()) {
             if (list == null) {
                 // 首帧：还没读到数据
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("正在读取…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.usage_failures_loading), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 return@Column
             }
@@ -71,12 +73,16 @@ fun FailuresScreen(nav: NavController, vm: FailuresViewModel = viewModel()) {
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                item(key = "analysis") {
+                    val causes = analyzeFailures(list)
+                    if (causes.isNotEmpty()) AnalysisCard(causes)
+                }
                 item(key = "count") {
                     Text(
                         if (list.size >= FailuresViewModel.MAX_ROWS) {
-                            "最近 ${FailuresViewModel.MAX_ROWS} 条失败请求（按时间倒序）"
+                            stringResource(R.string.usage_failures_count_capped, FailuresViewModel.MAX_ROWS)
                         } else {
-                            "共 ${list.size} 条失败请求（按时间倒序）"
+                            stringResource(R.string.usage_failures_count_all, list.size)
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -87,6 +93,37 @@ fun FailuresScreen(nav: NavController, vm: FailuresViewModel = viewModel()) {
                 items(list) { r ->
                     FailItem(r)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalysisCard(causes: List<FailCause>) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RowShape,
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                stringResource(R.string.usage_failures_analysis_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(6.dp))
+            causes.forEach { c ->
+                val label = if (c.status == 500) "5xx" else c.status.toString()
+                Text(
+                    "$label ×${c.count} · ${stringResource(c.title)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    stringResource(c.hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
             }
         }
     }
@@ -119,7 +156,7 @@ private fun FailItem(r: FailRow) {
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (r.status == 0) "无响应" else r.status.toString(),
+                    if (r.status == 0) stringResource(R.string.usage_failures_no_response) else r.status.toString(),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
@@ -179,10 +216,10 @@ private fun EmptyState() {
             )
         }
         Spacer(Modifier.height(10.dp))
-        Text("最近没有失败请求", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.usage_failures_empty_title), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "非 2xx 的请求会出现在这里，便于对照上游状态码",
+            stringResource(R.string.usage_failures_empty_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

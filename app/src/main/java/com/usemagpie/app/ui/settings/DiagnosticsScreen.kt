@@ -28,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.CrashCatcher
 import com.usemagpie.app.ui.theme.MagpieCard
 import kotlinx.coroutines.Dispatchers
@@ -83,7 +86,7 @@ fun DiagnosticsScreen(nav: NavController) {
             val result = withContext(Dispatchers.IO) { CrashCatcher.readReport(ctx, r.name) }
             // 快速切换记录时，先前那次读取可能后返回；名字不匹配就丢弃，避免串台显示旧记录。
             if (detail?.name == r.name) {
-                detailText = result ?: "读取失败，文件可能已被清理"
+                detailText = result ?: AppStrings.g(R.string.usage_diag_read_failed)
             }
         }
     }
@@ -100,7 +103,7 @@ fun DiagnosticsScreen(nav: NavController) {
         val snap = reports
         if (uri != null) {
             if (snap.isEmpty()) {
-                scope.launch { snackbar.showSnackbar("没有可导出的崩溃记录") }
+                scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.usage_diag_export_empty)) }
             } else {
                 scope.launch {
                     val msg = withContext(Dispatchers.IO) { exportAll(ctx, uri, snap) }
@@ -116,13 +119,13 @@ fun DiagnosticsScreen(nav: NavController) {
                 title = {
                     Column {
                         Text(
-                            "崩溃诊断",
+                            stringResource(R.string.usage_diag_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
                         Text(
-                            "${reports.size} 份记录 · 只存本机私有目录",
+                            stringResource(R.string.usage_diag_subtitle, reports.size),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -131,12 +134,12 @@ fun DiagnosticsScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.usage_common_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { reload() } }, enabled = !loading) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.usage_common_refresh))
                     }
                 },
             )
@@ -150,7 +153,7 @@ fun DiagnosticsScreen(nav: NavController) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                             Spacer(Modifier.height(10.dp))
-                            Text("读取崩溃记录…", style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.usage_diag_loading), style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -179,7 +182,7 @@ fun DiagnosticsScreen(nav: NavController) {
                     enabled = reports.isNotEmpty() && !loading && !clearing,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("导出全部")
+                    Text(stringResource(R.string.usage_diag_export_all))
                 }
                 OutlinedButton(
                     onClick = { confirmingClear = true },
@@ -189,7 +192,7 @@ fun DiagnosticsScreen(nav: NavController) {
                 ) {
                     Icon(Icons.Default.DeleteOutline, null, Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("清空记录")
+                    Text(stringResource(R.string.usage_diag_clear))
                 }
             }
         }
@@ -234,7 +237,7 @@ fun DiagnosticsScreen(nav: NavController) {
                             )
                         }
                         IconButton(onClick = { closeDetail() }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Default.Close, "关闭", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Close, stringResource(R.string.usage_common_close), modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -270,26 +273,26 @@ fun DiagnosticsScreen(nav: NavController) {
                             onClick = {
                                 detailText?.let { t ->
                                     clipboard.setText(AnnotatedString(t))
-                                    Toast.makeText(ctx, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(ctx, AppStrings.g(R.string.usage_diag_copied), Toast.LENGTH_SHORT).show()
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(Icons.Default.ContentCopy, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("复制")
+                            Text(stringResource(R.string.usage_common_copy))
                         }
                         OutlinedButton(
                             enabled = detailText != null,
-                            onClick = { detailText?.let { t -> shareText(ctx, "Magpie 崩溃记录 ${shown.name}", t) } },
+                            onClick = { detailText?.let { t -> shareText(ctx, AppStrings.g(R.string.usage_diag_share_subject, shown.name), t) } },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(Icons.Default.Share, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("分享")
+                            Text(stringResource(R.string.usage_diag_share))
                         }
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { closeDetail() }) { Text("关闭") }
+                        TextButton(onClick = { closeDetail() }) { Text(stringResource(R.string.usage_common_close)) }
                     }
                 }
             }
@@ -299,9 +302,9 @@ fun DiagnosticsScreen(nav: NavController) {
     if (confirmingClear) {
         AlertDialog(
             onDismissRequest = { confirmingClear = false },
-            title = { Text("清空崩溃记录？") },
+            title = { Text(stringResource(R.string.usage_diag_clear_title)) },
             text = {
-                Text("将删除 ${reports.size} 份记录（含上次崩溃现场与全部备份），删除后无法恢复。")
+                Text(stringResource(R.string.usage_diag_clear_msg, reports.size))
             },
             confirmButton = {
                 TextButton(
@@ -313,7 +316,7 @@ fun DiagnosticsScreen(nav: NavController) {
                             try {
                                 val n = withContext(Dispatchers.IO) { CrashCatcher.clearAll(ctx) }
                                 reload()
-                                snackbar.showSnackbar(if (n > 0) "已清空 $n 份记录" else "没有可清空的文件")
+                                snackbar.showSnackbar(if (n > 0) AppStrings.g(R.string.usage_diag_cleared, n) else AppStrings.g(R.string.usage_diag_clear_empty))
                             } finally {
                                 // 任何一步失败都要复位，否则底部两个按钮永久禁用。
                                 clearing = false
@@ -321,11 +324,11 @@ fun DiagnosticsScreen(nav: NavController) {
                         }
                     },
                 ) {
-                    Text("清空", color = MaterialTheme.colorScheme.error)
+                    Text(stringResource(R.string.usage_diag_clear_confirm), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmingClear = false }) { Text("取消") }
+                TextButton(onClick = { confirmingClear = false }) { Text(stringResource(R.string.usage_common_cancel)) }
             },
         )
     }
@@ -345,10 +348,10 @@ private fun EmptyState() {
             modifier = Modifier.size(32.dp),
         )
         Spacer(Modifier.height(10.dp))
-        Text("没有崩溃记录", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.usage_diag_empty_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
-            "崩溃时自动写到 App 私有目录，不会外发；App 正常运行时这里一直是空的。",
+            stringResource(R.string.usage_diag_empty_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -410,7 +413,7 @@ private fun titleOf(r: CrashCatcher.Report): String {
 }
 
 private fun formatTime(d: Date?): String =
-    if (d == null) "时间未知" else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(d)
+    if (d == null) AppStrings.g(R.string.usage_diag_time_unknown) else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(d)
 
 private fun formatSize(n: Long): String =
     when {
@@ -457,23 +460,23 @@ private fun redact(raw: String): String {
 private fun exportAll(ctx: Context, uri: Uri, reports: List<CrashCatcher.Report>): String =
     try {
         val sb = StringBuilder()
-        sb.append("# Magpie 崩溃记录\n")
-        sb.append("导出时间：").append(formatTime(Date())).append('\n')
-        sb.append("共 ").append(reports.size).append(" 份 · 已自动脱敏常见凭据，但仍请自行检查后再外发\n\n")
+        sb.append(AppStrings.g(R.string.usage_diag_export_header))
+        sb.append(AppStrings.g(R.string.usage_diag_export_time_label)).append(formatTime(Date())).append('\n')
+        sb.append(AppStrings.g(R.string.usage_diag_export_summary, reports.size))
         for (r in reports) {
             sb.append("===== ").append(r.name).append(" =====\n")
-            sb.append(redact(CrashCatcher.readReport(ctx, r.name) ?: "(读取失败，文件可能已被清理)"))
+            sb.append(redact(CrashCatcher.readReport(ctx, r.name) ?: AppStrings.g(R.string.usage_diag_read_failed_paren)))
             sb.append("\n\n")
         }
         val out = ctx.contentResolver.openOutputStream(uri)
         if (out == null) {
-            "导出失败：无法打开目标文件"
+            AppStrings.g(R.string.usage_diag_export_open_failed)
         } else {
             out.use { it.write(sb.toString().toByteArray(Charsets.UTF_8)) }
-            "已导出 ${reports.size} 份崩溃记录"
+            AppStrings.g(R.string.usage_diag_export_done, reports.size)
         }
     } catch (e: Exception) {
-        "导出失败：${e.message ?: e.javaClass.simpleName}"
+        AppStrings.g(R.string.usage_diag_export_error, e.message ?: e.javaClass.simpleName)
     }
 
 private fun shareText(ctx: Context, subject: String, text: String) {
@@ -483,14 +486,14 @@ private fun shareText(ctx: Context, subject: String, text: String) {
             putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        val chooser = Intent.createChooser(send, "分享崩溃记录")
+        val chooser = Intent.createChooser(send, AppStrings.g(R.string.usage_diag_share_chooser))
         // 兼容非 Activity Context：不落在 NEW_TASK 上会在个别入口抛 AndroidRuntimeException。
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         ctx.startActivity(chooser)
     } catch (e: android.os.TransactionTooLargeException) {
         // EXTRA_TEXT 走 Binder，超大栈会超 1MB 事务上限；给可操作的提示，别误报「没有应用」。
-        Toast.makeText(ctx, "记录太大，请用『导出全部』", Toast.LENGTH_LONG).show()
+        Toast.makeText(ctx, AppStrings.g(R.string.usage_diag_too_large), Toast.LENGTH_LONG).show()
     } catch (e: Exception) {
-        Toast.makeText(ctx, "没有可用的分享应用", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, AppStrings.g(R.string.usage_diag_no_share_app), Toast.LENGTH_SHORT).show()
     }
 }

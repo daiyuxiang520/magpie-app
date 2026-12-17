@@ -24,11 +24,14 @@ android {
     defaultConfig {
         applicationId = "com.usemagpie.app"
         minSdk = 24
-        targetSdk = 34
-        // versionName 跟随内置网关二进制（jniLibs 里的 libmagpie.so），改二进制即自动同步
-        versionName = findGatewayVersion()
-        versionCode = 37
+        targetSdk = 35
+        // App 自有版本语义：与内置网关二进制版本解耦，便于独立发版/商店上报。
+        // 网关版本单独通过 BuildConfig.GATEWAY_VERSION 暴露，供「关于」页显示。
+        versionName = "1.0.0"
+        versionCode = 100
         ndk { abiFilters += "arm64-v8a" }
+        // 内置网关（libmagpie.so）的版本号：构建期从二进制里正则抠出，只读展示用，不影响 App 版本。
+        buildConfigField("String", "GATEWAY_VERSION", "\"" + findGatewayVersion() + "\"")
         // 更新源由构建方注入（local.properties: magpie.feedUrl），开源版默认为空
         buildConfigField("String", "FEED_URL", "\"" + (prop("magpie.feedUrl") ?: "") + "\"")
         // 备用更新源：主源不可达时自动回落
@@ -134,5 +137,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
 
     // 纯函数单测（JVM）。不引 Robolectric：只测不依赖 Android framework 的逻辑。
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
 }

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -38,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.R
 import com.usemagpie.app.core.Settings
 import com.usemagpie.app.ui.panel.PanelWebHolder
 import kotlinx.coroutines.delay
@@ -54,6 +56,9 @@ import kotlinx.coroutines.delay
 fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    // stringResource 只能在 @Composable 内用；LaunchedEffect 里要显示文案时先取出 Context，
+    // 块内用 ctx.getString(...)。放在组合作用域顶部，下方面板预热也复用同一个 ctx。
+    val ctx = LocalContext.current
 
     // 「检查更新」点完要有反馈：没配更新源/已是最新/失败，都弹一句，
     // 否则 UpdateCard 因为 !hasUpdate 提前 return，用户会以为按钮坏了。
@@ -62,11 +67,12 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
             val r = ui.update
             val msg = when {
                 r == null -> null
-                r.hasUpdate -> "发现新版本 ${r.feed?.versionName ?: ""}"
+                r.hasUpdate -> ctx.getString(R.string.home_update_found, r.feed?.versionName ?: "")
                 // 未配置更新源时按钮根本不会出现（见 hasFeed），这里不再弹提示
+                // 注意：「未配置更新源」是与 UpdateChecker 产出的错误码做逻辑比较，不是界面文案，不能翻译。
                 r.error == "未配置更新源" -> null
-                r.error != null -> "检查更新失败：${r.error}"
-                else -> "已是最新版本（v${r.installedName}）"
+                r.error != null -> ctx.getString(R.string.home_update_check_failed, r.error)
+                else -> ctx.getString(R.string.home_update_latest, r.installedName)
             }
             msg?.let { snackbar.showSnackbar(it) }
         }
@@ -78,29 +84,17 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
         onPauseOrDispose { vm.stopPolling() }
     }
 
-    // 面板预热：首页 RESUMED 且网关在跑时，延迟 ~1.5s 先把 WebView 建好并加载面板，
-    // 用户点「完整面板」时直接复用这份已渲染的实例 = 秒开。preload 自身幂等，重复触发无副作用；
-    // 用 applicationContext 建 WebView（避免持有 Activity 泄漏），全程不阻塞 UI。
-    val ctx = LocalContext.current
-    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    // 背景色与面板页取同一个主题 surface（强制不透明），预热期的 WebView 底色才不会和面板页不一致
-    val preloadBg = MaterialTheme.colorScheme.surface.toArgb() or 0xFF000000.toInt()
-    LaunchedEffect(lifecycleState, ui.status.running) {
-        if (lifecycleState.isAtLeast(Lifecycle.State.RESUMED) && ui.status.running) {
-            delay(1500)
-            PanelWebHolder.preload(
-                ctx.applicationContext,
-                Settings.get(ctx).panelUrl,
-                preloadBg,
-            )
-        }
-    }
+    // 【内存修复 P0】取消首页自动预热 WebView。
+    // 之前首页 RESUMED 且网关在跑就延迟 1.5s 建一个常驻 WebView（1.3MB JS SPA，约 100–200MB），
+    // 离开面板只摘父容器不销毁，导致后台 RSS 飙到 250–370MB，被 ColorOS o-stop(40)/LMK 杀 →
+    // 「挂后台过久就停」。改为：用户真正打开「完整面板」时才创建 WebView（PanelScreen 内按需构建，
+    // 会话内仍可复用），后台不再常驻重型实例。
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("magpie", fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
                 actions = {
                     // 没配更新源就不显示这个按钮：点了只会得到「未配置更新源」的提示
                     if (ui.hasFeed) {
@@ -108,12 +102,12 @@ fun HomeScreen(nav: NavController, vm: HomeViewModel = viewModel()) {
                             if (ui.checkingUpdate) {
                                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Default.CloudSync, contentDescription = "检查更新")
+                                Icon(Icons.Default.CloudSync, contentDescription = stringResource(R.string.home_check_update))
                             }
                         }
                     }
                     IconButton(onClick = { nav.navigate("settings") }) {
-                        Icon(Icons.Default.Settings, contentDescription = "设置")
+                        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.home_settings))
                     }
                 },
             )

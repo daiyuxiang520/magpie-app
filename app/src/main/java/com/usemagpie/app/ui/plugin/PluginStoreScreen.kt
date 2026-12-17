@@ -3,110 +3,73 @@ package com.usemagpie.app.ui.plugin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
+import com.usemagpie.app.core.PluginApi
 import com.usemagpie.app.ui.theme.CardGap
 import com.usemagpie.app.ui.theme.CardPad
 import com.usemagpie.app.ui.theme.CardPadH
 import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.ui.theme.PagePad
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
- * 插件安装确认（原生）。
+ * 插件中心（A1）——真实 list / add / remove / 启停。
  *
- * 为什么要这个页面：面板里的插件安装是 WebView 弹层，文案把「已接入」（完成态）印在
- * 动作按钮上，用户会以为已经装好了；而且对「自动写入网关配置」这种改环境的操作，
- * 完全没有风险说明和撤销路径。这里用原生页把三件事讲清楚：
- *   1) 来源与是否官方（非官方的必须一眼可见）
- *   2) 它到底会做什么（能力清单）
- *   3) 有什么风险、怎么卸载
- *
- * 注意：这一版是**界面预览**，不真的调用 `magpie plugin add`。
- * 真装需要标准包（带 libmagpiebun.so），轻量包已经关掉了插件宿主。
+ * 与 WebView 面板共用同一份 plugins.json（GET /api/plugins、POST /api/plugins/{op}）。
+ * 装插件会调 magpie 的插件宿主：首次要下载 Bun（可能几分钟）；轻量包没有 Bun 宿主，
+ * 装了也不生效——页面会按 resp.bun 明确提示。
  */
-
-private enum class PluginState { NONE, INSTALLING, INSTALLED }
-
-private data class Capability(val label: String, val detail: String)
-
-private data class PluginItem(
-    val id: String,
-    val name: String,
-    val version: String,
-    val source: String,
-    val official: Boolean,
-    val needsBun: Boolean,
-    val summary: String,
-    val capabilities: List<Capability>,
-    /** 非空表示必须显示的风险提示（原话，不改写）。 */
-    val warning: String?,
-    val uninstallNote: String,
-)
-
-private val PHANTHYCODE = PluginItem(
-    id = "magpie-phanthycode",
-    name = "magpie-phanthycode",
-    version = "v1.4.2",
-    source = "Magpie Eggs",
-    official = false,
-    needsBun = true,
-    summary = "把 PhanthyCode（code.phanthy.com）的模型接进 magpie 网关，接好后任何走网关的 Agent 都能用它的模型。",
-    capabilities = listOf(
-        Capability("协议适配", "自动映射 OpenAI / Anthropic 本地端口"),
-        Capability("附带功能", "OAuth 登录 · 模型目录 · 积分 · 签到"),
-        Capability("配置方式", "免命令行，自动写入 Magpie 网关配置"),
-    ),
-    warning = "非官方插件。作者原话：使用第三方客户端 / 反代会触发服务端风控，账号可能被禁用或封禁；" +
-        "风控问题尚未解决，插件无法解封，请勿在重要账号上使用。",
-    uninstallNote = "可随时在「插件 → 已安装」里卸载，网关配置会自动还原。",
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PluginStoreScreen(nav: NavController) {
-    val plugins = remember { listOf(PHANTHYCODE) }
-    // 按插件 id 记状态。演示用，进程内有效。
-    val states = remember { mutableStateMapOf<String, PluginState>() }
-    var sheetFor by remember { mutableStateOf<PluginItem?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var installingId by remember { mutableStateOf<String?>(null) }
+    var resp by remember { mutableStateOf<PluginApi.Resp?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var busySpec by remember { mutableStateOf<String?>(null) }
+    var showAdd by remember { mutableStateOf(false) }
+    var addSpec by remember { mutableStateOf("") }
+    var addBusy by remember { mutableStateOf(false) }
+    var removeTarget by remember { mutableStateOf<PluginApi.Entry?>(null) }
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
-    // 模拟安装：3 秒进度条 → 已接入。真装要调 magpie CLI，这里只做界面效果。
-    LaunchedEffect(installingId) {
-        val id = installingId ?: return@LaunchedEffect
-        progress = 0f
-        for (i in 1..30) {
-            delay(100)
-            progress = i / 30f
-        }
-        states[id] = PluginState.INSTALLED
-        installingId = null
-        progress = 0f
+    suspend fun load() {
+        loading = true
+        error = null
+        PluginApi.fetch(nav.context)
+            .onSuccess { resp = it }
+            .onFailure { error = it.message ?: it.javaClass.simpleName }
+        loading = false
     }
+
+    LaunchedEffect(Unit) { load() }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("插件", fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.usage_plugin_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(
-                            "安装前看清来源与风险",
+                            stringResource(R.string.usage_plugin_subtitle, resp?.plugins?.size ?: 0),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -115,101 +78,235 @@ fun PluginStoreScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.usage_common_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showAdd = true }, enabled = !loading) {
+                        Icon(Icons.Default.Add, stringResource(R.string.usage_plugin_install))
+                    }
+                    IconButton(onClick = { scope.launch { load() } }, enabled = !loading) {
+                        Icon(Icons.Default.Refresh, stringResource(R.string.usage_common_refresh))
                     }
                 },
             )
         },
+        snackbarHost = { SnackbarHost(snackbar) },
     ) { pad ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(pad),
-            contentPadding = PaddingValues(horizontal = PagePad, vertical = CardPad),
-            verticalArrangement = Arrangement.spacedBy(CardGap),
-        ) {
-            item {
-                MagpieCard(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(CardPadH, CardPad), verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Default.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "这一页是界面预览：真实的插件安装会调用 magpie 的插件命令行，需要标准包（带 Bun 运行时）。轻量包已关闭插件宿主，装了也不会生效。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            when {
+                loading && resp == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Text(stringResource(R.string.usage_plugin_loading), style = MaterialTheme.typography.bodySmall)
                     }
                 }
-            }
-
-            items(plugins.size) { idx ->
-                val p = plugins[idx]
-                val st = states[p.id] ?: PluginState.NONE
-                PluginCard(
-                    p = p,
-                    state = st,
-                    progress = if (installingId == p.id) progress else 0f,
-                    onInstall = {
-                        if (st == PluginState.NONE) sheetFor = p
-                    },
-                    onUninstall = {
-                        states[p.id] = PluginState.NONE
-                    },
-                )
-            }
-
-            item {
-                Text(
-                    "插件由第三方提供，装上之后它会读写你的网关配置。来源不明或要求登录账号的插件，先用小号试。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp),
-                )
+                error != null -> Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.usage_plugin_load_failed), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(error ?: "", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(14.dp))
+                    Button(onClick = { scope.launch { load() } }) { Text(stringResource(R.string.usage_common_retry)) }
+                }
+                else -> {
+                    val r = resp
+                    val plugins = r?.plugins.orEmpty()
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = PagePad, vertical = CardPad),
+                        verticalArrangement = Arrangement.spacedBy(CardGap),
+                    ) {
+                        item(key = "perms") {
+                            MagpieCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(CardPadH, CardPad)) {
+                                    Text(
+                                        stringResource(R.string.plugin_permissions_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        "· " + stringResource(R.string.plugin_permissions_can_config),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        "· " + stringResource(R.string.plugin_permissions_can_network),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        "· " + stringResource(R.string.plugin_permissions_can_credentials),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        "· " + stringResource(R.string.plugin_permissions_can_tools),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        stringResource(R.string.plugin_permissions_warning),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                        if (r != null && !r.bun) {
+                            item(key = "bunwarn") {
+                                MagpieCard(Modifier.fillMaxWidth(), container = MaterialTheme.colorScheme.errorContainer) {
+                                    Text(
+                                        stringResource(R.string.usage_plugin_bun_warn),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(CardPadH, CardPad),
+                                    )
+                                }
+                            }
+                        }
+                        if (r?.error != null) {
+                            item(key = "err") {
+                                MagpieCard(Modifier.fillMaxWidth(), container = MaterialTheme.colorScheme.errorContainer) {
+                                    Text(
+                                        stringResource(R.string.usage_plugin_host_error, r.error ?: ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(CardPadH, CardPad),
+                                    )
+                                }
+                            }
+                        }
+                        if (plugins.isEmpty()) {
+                            item(key = "empty") {
+                                MagpieCard(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(CardPadH, CardPad)) {
+                                        Text(stringResource(R.string.usage_plugin_empty_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            stringResource(R.string.usage_plugin_empty_hint),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        items(plugins.size) { i ->
+                            val p = plugins[i]
+                            PluginCard(
+                                p = p,
+                                busy = busySpec == p.spec,
+                                onToggle = {
+                                    busySpec = p.spec
+                                    scope.launch {
+                                        PluginApi.op(nav.context, "off", p.spec, off = !p.off)
+                                            .onSuccess { resp = it }
+                                            .onFailure { snackbar.showSnackbar(AppStrings.g(R.string.usage_plugin_op_failed, it.message ?: "")) }
+                                        busySpec = null
+                                    }
+                                },
+                                onRemove = { removeTarget = p },
+                            )
+                        }
+                        item(key = "footer") { Spacer(Modifier.height(8.dp)) }
+                    }
+                }
             }
         }
     }
 
-    // ── 安装确认弹层 ──
-    val target = sheetFor
-    if (target != null) {
-        ModalBottomSheet(
-            onDismissRequest = { sheetFor = null },
-            containerColor = MaterialTheme.colorScheme.surface,
-        ) {
-            InstallConfirm(
-                p = target,
-                onCancel = { sheetFor = null },
-                onConfirm = {
-                    sheetFor = null
-                    states[target.id] = PluginState.INSTALLING
-                    installingId = target.id
-                },
-            )
-        }
+    // 安装弹窗
+    if (showAdd) {
+        AlertDialog(
+            onDismissRequest = { if (!addBusy) showAdd = false },
+            title = { Text(stringResource(R.string.usage_plugin_install)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = addSpec,
+                        onValueChange = { addSpec = it },
+                        singleLine = true,
+                        enabled = !addBusy,
+                        label = { Text(stringResource(R.string.usage_plugin_spec_label)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (addBusy) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.usage_plugin_installing_hint), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !addBusy && addSpec.isNotBlank(),
+                    onClick = {
+                        val spec = addSpec.trim()
+                        addBusy = true
+                        scope.launch {
+                            PluginApi.op(nav.context, "add", spec)
+                                .onSuccess { resp = it; showAdd = false; addSpec = ""; snackbar.showSnackbar(AppStrings.g(R.string.usage_plugin_install_submitted)) }
+                                .onFailure { snackbar.showSnackbar(AppStrings.g(R.string.usage_plugin_install_failed, it.message ?: "")) }
+                            addBusy = false
+                        }
+                    },
+                ) { Text(stringResource(if (addBusy) R.string.usage_plugin_installing else R.string.usage_plugin_install_btn)) }
+            },
+            dismissButton = { TextButton(enabled = !addBusy, onClick = { showAdd = false }) { Text(stringResource(R.string.usage_common_cancel)) } },
+        )
+    }
+
+    // 卸载确认
+    removeTarget?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text(stringResource(R.string.usage_plugin_uninstall_title)) },
+            text = { Text(stringResource(R.string.usage_plugin_uninstall_msg, p.title, p.spec)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    removeTarget = null
+                    busySpec = p.spec
+                    scope.launch {
+                        PluginApi.op(nav.context, "remove", p.spec)
+                            .onSuccess { resp = it }
+                            .onFailure { snackbar.showSnackbar(AppStrings.g(R.string.usage_plugin_uninstall_failed, it.message ?: "")) }
+                        busySpec = null
+                    }
+                }) { Text(stringResource(R.string.usage_plugin_uninstall), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { removeTarget = null }) { Text(stringResource(R.string.usage_common_cancel)) } },
+        )
     }
 }
 
 @Composable
 private fun PluginCard(
-    p: PluginItem,
-    state: PluginState,
-    progress: Float,
-    onInstall: () -> Unit,
-    onUninstall: () -> Unit,
+    p: PluginApi.Entry,
+    busy: Boolean,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
 ) {
     MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(CardPadH, CardPad)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(40.dp).clip(RoundedCornerShape(11.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+                    Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        p.name.trim().take(1).uppercase().ifBlank { "?" },
+                        p.title.trim().take(1).uppercase().ifBlank { "?" },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -217,88 +314,46 @@ private fun PluginCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
+                    Text(p.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val ver = p.version?.takeIf { it.isNotBlank() }
                     Text(
-                        p.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${p.version} · 来源 ${p.source}",
+                        buildString {
+                            if (ver != null) append("v").append(ver).append(" · ")
+                            append(p.spec)
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (state == PluginState.INSTALLED) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Default.CheckCircle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            "已接入",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
+                if (p.off) BadgeChip(stringResource(R.string.usage_plugin_badge_disabled), warn = true)
             }
 
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Badge(
-                    text = if (p.official) "官方" else "非官方",
-                    warn = !p.official,
-                )
-                if (p.needsBun) Badge(text = "需 Bun", warn = false)
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                p.summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            if (state == PluginState.INSTALLING) {
-                Spacer(Modifier.height(10.dp))
+            if (p.providers.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    "正在接入… ${(progress * 100).toInt()}%",
+                    stringResource(R.string.usage_plugin_logged_in, p.providers.joinToString("、")),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            p.error?.takeIf { it.isNotBlank() }?.let {
                 Spacer(Modifier.height(6.dp))
-                Bar(progress)
+                Text("⚠ $it", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
             }
 
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (state == PluginState.NONE) {
-                    Button(
-                        onClick = onInstall,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(40.dp),
-                    ) { Text("确认接入") }
-                } else if (state == PluginState.INSTALLED) {
-                    OutlinedButton(
-                        onClick = onUninstall,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(40.dp),
-                    ) { Text("卸载") }
-                    Text(
-                        "配置已还原",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.align(Alignment.CenterVertically),
-                    )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    OutlinedButton(onClick = onToggle, shape = RoundedCornerShape(10.dp), modifier = Modifier.height(38.dp)) {
+                        Text(stringResource(if (p.off) R.string.usage_plugin_enable else R.string.usage_plugin_disable))
+                    }
+                    TextButton(onClick = onRemove, modifier = Modifier.height(38.dp)) {
+                        Text(stringResource(R.string.usage_plugin_uninstall), color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
         }
@@ -306,146 +361,10 @@ private fun PluginCard(
 }
 
 @Composable
-private fun InstallConfirm(p: PluginItem, onCancel: () -> Unit, onConfirm: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = PagePad).padding(bottom = 20.dp)) {
-        Text(
-            "插件安装确认",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(12.dp))
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    p.name.trim().take(1).uppercase(),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    p.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    "${p.version} · 来源 ${p.source}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Badge(text = if (p.official) "官方" else "非官方", warn = !p.official)
-                    if (p.needsBun) Badge(text = "需 Bun", warn = false)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        p.capabilities.forEach { c ->
-            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier.padding(top = 6.dp).size(5.dp).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(
-                        c.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    Text(
-                        c.detail,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-        }
-
-        if (p.warning != null) {
-            Spacer(Modifier.height(4.dp))
-            Row(
-                Modifier.fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(10.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Icon(
-                    Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    p.warning,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            p.uninstallNote,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                onClick = onCancel,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).height(46.dp),
-            ) { Text("取消") }
-            Button(
-                onClick = onConfirm,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1f).height(46.dp),
-            ) { Text("确认接入") }
-        }
-    }
-}
-
-@Composable
-private fun Badge(text: String, warn: Boolean) {
+private fun BadgeChip(text: String, warn: Boolean) {
     val bg = if (warn) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
     val fg = if (warn) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
-    Box(
-        Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 7.dp, vertical = 2.dp),
-    ) {
+    Box(Modifier.clip(RoundedCornerShape(6.dp)).background(bg).padding(horizontal = 7.dp, vertical = 2.dp)) {
         Text(text, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
-    }
-}
-
-/** 手画进度条：仓库约定不用 LinearProgressIndicator。 */
-@Composable
-private fun Bar(fraction: Float) {
-    val f = fraction.coerceIn(0f, 1f)
-    Box(
-        Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        Box(
-            Modifier.fillMaxHeight().fillMaxWidth(f)
-                .clip(RoundedCornerShape(3.dp))
-                .background(MaterialTheme.colorScheme.primary),
-        )
     }
 }

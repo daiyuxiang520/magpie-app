@@ -3,7 +3,9 @@ package com.usemagpie.app.ui.home
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.usemagpie.app.R
 import com.usemagpie.app.core.ApkInstaller
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.GatewayKeys
 import com.usemagpie.app.core.GatewayManager
 import com.usemagpie.app.core.GatewayService
@@ -45,7 +47,7 @@ data class HomeUi(
     val downloadProgress: Int? = null,
     /** 下载/安装失败原因，非 null 时卡片上红字提示 */
     val downloadError: String? = null,
-    /** magpie 面板里创建的网关密钥（给 DSH Go 等 Agent 用） */
+    /** magpie 面板里创建的网关密钥（给各 Agent 用） */
     val gatewayKey: String = "",
     /** 接入地址，如 http://<手机IP>:3425/v1 */
     val gatewayBaseUrl: String = "",
@@ -195,7 +197,7 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     .getOrDefault(s.gatewayKey)
             }
             val ip = async {
-                runCatching { GatewayKeys.localIPv4() }.getOrNull() ?: "<手机IP>"
+                runCatching { GatewayKeys.localIPv4() }.getOrNull() ?: AppStrings.g(R.string.home_phone_ip_placeholder)
             }
             runCatching { gm.refreshUptime() }
             Snapshot(
@@ -271,14 +273,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         if (!ApkInstaller.canInstall(app)) {
             ApkInstaller.requestInstallPermission(app)
             _ui.value = cur.copy(
-                downloadError = "首次安装需要在系统里允许「安装未知应用」，授权后回到本页再点一次「立即更新」",
+                downloadError = AppStrings.g(R.string.home_error_install_permission),
             )
             return
         }
 
         val feed = r.feed
         if (feed == null || feed.apkUrl.isBlank()) {
-            _ui.value = cur.copy(downloadError = "更新源没有给出 apkUrl，无法下载")
+            _ui.value = cur.copy(downloadError = AppStrings.g(R.string.home_error_no_apk_url))
             return
         }
 
@@ -292,13 +294,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { ApkInstaller.install(app, apk) }.onFailure { e ->
                     _ui.value = _ui.value.copy(
                         downloadProgress = null,
-                        downloadError = "唤起系统安装器失败：${e.message ?: e.javaClass.simpleName}",
+                        downloadError = AppStrings.g(R.string.home_error_installer, e.message ?: e.javaClass.simpleName),
                     )
                 }
             }.onFailure { e ->
                 _ui.value = _ui.value.copy(
                     downloadProgress = null,
-                    downloadError = e.message ?: "下载失败",
+                    downloadError = e.message ?: AppStrings.g(R.string.home_error_download),
                 )
             }
         }

@@ -119,47 +119,66 @@ object GatewayUpdater {
         } finally { conn?.disconnect() }
     }
 
-    /** 下载并校验；成功返回 null，失败返回错误文本。 */
+    /** 下载并校验；成功返回 null，失败返回错误文本。支持国内镜像回退。 */
     fun download(ctx: Context, rel: Release, onProgress: (Int) -> Unit): String? {
         val tmp = File(binDir(ctx), "magpie.part")
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(rel.url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"; connectTimeout = 20000; readTimeout = 60000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "magpie-app")
+        // GitHub release 资源（objects.githubusercontent.com）在国内/流量下经常卡住，
+        // 依次尝试原地址与几个公共加速镜像；每个候选都有连接/读取超时，卡住会自动换下一个。
+        val candidates = buildList {
+            add(rel.url)
+            if (rel.url.startsWith("https://github.com/")) {
+                // 实测：gh-proxy.com 可用（其余多数被墙/超时），放前面少等。
+                add("https://gh-proxy.com/" + rel.url)
+                add("https://gh-proxy.net/" + rel.url)
+                add("https://ghproxy.net/" + rel.url)
+                add("https://ghfast.top/" + rel.url)
             }
-            val code = conn.responseCode
-            if (code !in 200..299) return "下载失败 HTTP $code"
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: rel.size
-            var done = 0L
-            conn.inputStream.use { input ->
-                tmp.outputStream().use { out ->
-                    val buf = ByteArray(256 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n); done += n
-                        if (total > 0) onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
+        }.filter { it.startsWith("http") }.distinct()
+
+        var lastErr = "下载失败"
+        for (u in candidates) {
+            var conn: HttpURLConnection? = null
+            try {
+                runCatching { tmp.delete() }
+                onProgress(0)
+                conn = (URL(u).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"; connectTimeout = 15000; readTimeout = 30000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "magpie-app")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) { lastErr = "下载失败 HTTP $code"; continue }
+                val total = conn.contentLengthLong.takeIf { it > 0 } ?: rel.size
+                var done = 0L
+                conn.inputStream.use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n); done += n
+                            if (total > 0) onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
+                        }
                     }
                 }
-            }
-            if (total > 0 && done != total) return "大小不符：$done / $total"
-            if (done < 1024 * 1024) return "文件过小（$done 字节），可能不是二进制"
-            if (rel.sha256.isNotBlank()) {
-                val got = sha256(tmp)
-                if (!got.equals(rel.sha256, ignoreCase = true)) return "sha256 不匹配：$got"
-            }
-            val target = binFile(ctx)
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) return "写入失败"
-            runCatching { target.setExecutable(true, false) }
-            File(binDir(ctx), "version.txt").writeText(rel.version)
-            null
-        } catch (e: Exception) {
-            runCatching { tmp.delete() }
-            e.message ?: e.javaClass.simpleName
-        } finally { conn?.disconnect() }
+                if (total > 0 && done != total) { lastErr = "大小不符：$done / $total"; continue }
+                if (done < 1024 * 1024) { lastErr = "文件过小（$done 字节）"; continue }
+                if (rel.sha256.isNotBlank()) {
+                    val got = sha256(tmp)
+                    if (!got.equals(rel.sha256, ignoreCase = true)) { lastErr = "sha256 不匹配"; continue }
+                }
+                val target = binFile(ctx)
+                if (target.exists()) target.delete()
+                if (!tmp.renameTo(target)) { lastErr = "写入失败"; continue }
+                runCatching { target.setExecutable(true, false) }
+                File(binDir(ctx), "version.txt").writeText(rel.version)
+                return null
+            } catch (e: Exception) {
+                lastErr = e.message ?: e.javaClass.simpleName
+            } finally { conn?.disconnect() }
+        }
+        runCatching { tmp.delete() }
+        return lastErr
     }
 
     private fun sha256(f: File): String {

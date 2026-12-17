@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.compose.ui.res.stringResource
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.QuotaApi
 import com.usemagpie.app.core.QuotaHistory
 import com.usemagpie.app.core.Settings
@@ -90,7 +93,7 @@ fun PanelAccountsScreen(nav: NavController) {
                 ok to rows
             }
             val (ok, rows) = result
-            Toast.makeText(ctx, if (ok) "已导出 $rows 行" else "导出失败", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, if (ok) AppStrings.g(R.string.panel_accounts_toast_exported, rows) else AppStrings.g(R.string.panel_accounts_toast_export_failed), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -114,7 +117,7 @@ fun PanelAccountsScreen(nav: NavController) {
                         }
                     }
                     quotas == null -> error = e.message ?: e.javaClass.simpleName
-                    asked -> snackbar.showSnackbar("刷新失败：${e.message ?: "未知错误"}")
+                    asked -> snackbar.showSnackbar(AppStrings.g(R.string.panel_accounts_toast_refresh_failed, e.message ?: AppStrings.g(R.string.panel_unknown_error)))
                 }
             }
         if (asked) refreshing = false else loading = false
@@ -134,7 +137,7 @@ fun PanelAccountsScreen(nav: NavController) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("账号额度", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(stringResource(R.string.panel_accounts_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(
                             countsLine(total, counts),
                             style = MaterialTheme.typography.labelSmall,
@@ -145,7 +148,7 @@ fun PanelAccountsScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.panel_cd_back))
                     }
                 },
                 actions = {
@@ -153,13 +156,13 @@ fun PanelAccountsScreen(nav: NavController) {
                         onClick = { exportLauncher.launch(quotaCsvName()) },
                         enabled = quotas?.isNotEmpty() == true,
                     ) {
-                        Icon(Icons.Default.FileDownload, "导出 CSV")
+                        Icon(Icons.Default.FileDownload, stringResource(R.string.panel_accounts_export_cd))
                     }
                     IconButton(onClick = { scope.launch { load(asked = true) } }, enabled = !refreshing && !loading) {
                         if (refreshing) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
-                            Icon(Icons.Default.Refresh, "刷新")
+                            Icon(Icons.Default.Refresh, stringResource(R.string.panel_cd_refresh))
                         }
                     }
                 },
@@ -173,7 +176,7 @@ fun PanelAccountsScreen(nav: NavController) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text("读取账号额度…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.panel_accounts_loading), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 error != null && quotas == null -> ErrorState(error ?: "") {
@@ -185,8 +188,8 @@ fun PanelAccountsScreen(nav: NavController) {
                 else -> {
                     val list = quotas.orEmpty()
                     when {
-                        noEndpoint -> EmptyState("当前 magpie 版本没有额度接口", "这个版本的 magpie 还没有 /api/usage/quotas 接口，升级后再来看。")
-                        list.isEmpty() -> EmptyState("没有可显示的账号额度", "额度来自各供应商账号，需在面板里接入账号后才有。")
+                        noEndpoint -> EmptyState(stringResource(R.string.panel_accounts_no_endpoint_title), stringResource(R.string.panel_accounts_no_endpoint_desc))
+                        list.isEmpty() -> EmptyState(stringResource(R.string.panel_accounts_empty_title), stringResource(R.string.panel_accounts_empty_desc))
                         else -> {
                             // 渲染项：一个 provider 的若干 key（合并成一张卡）/ 若干「同文案读取失败」聚合卡
                             data class Row(
@@ -270,7 +273,7 @@ fun PanelAccountsScreen(nav: NavController) {
                                     }
                                     item(key = "footer") {
                                         Text(
-                                            "数据与完整面板同一份（/api/usage/quotas），只读不改任何东西。",
+                                            stringResource(R.string.panel_accounts_footer),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -295,7 +298,7 @@ internal fun ErrorState(message: String, onRetry: () -> Unit) {
     ) {
         Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp))
         Spacer(Modifier.height(10.dp))
-        Text("额度读取失败", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.panel_accounts_error_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
             message,
@@ -304,7 +307,7 @@ internal fun ErrorState(message: String, onRetry: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(14.dp))
-        Button(onClick = onRetry) { Text("重试") }
+        Button(onClick = onRetry) { Text(stringResource(R.string.panel_retry)) }
     }
 }
 
@@ -333,7 +336,7 @@ internal fun FilterChipsRow(selected: Int, onSelect: (Int) -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val labels = listOf("全部", "快用完", "有错误")
+        val labels = listOf(stringResource(R.string.panel_filter_all), stringResource(R.string.panel_filter_near_limit), stringResource(R.string.panel_filter_error))
         labels.forEachIndexed { i, label ->
             FilterChip(
                 selected = selected == i,
@@ -348,10 +351,10 @@ internal fun FilterChipsRow(selected: Int, onSelect: (Int) -> Unit) {
 internal fun FilterEmpty(modifier: Modifier) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-            Text("筛选后为空", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.panel_filter_empty_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "点「全部」查看所有账号。",
+                stringResource(R.string.panel_filter_empty_desc),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

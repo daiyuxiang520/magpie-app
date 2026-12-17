@@ -21,6 +21,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import androidx.compose.ui.res.stringResource
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.UsageForecast
 import com.usemagpie.app.ui.theme.MagpieCard
 import kotlinx.coroutines.Dispatchers
@@ -68,13 +71,13 @@ fun PanelForecastScreen(nav: NavController) {
                 title = {
                     Column {
                         Text(
-                            "用量预测",
+                            stringResource(R.string.panel_forecast_title),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
                         Text(
-                            "按最近速度估算 · 本地 usage.jsonl",
+                            stringResource(R.string.panel_forecast_sub),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -84,12 +87,12 @@ fun PanelForecastScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.panel_cd_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { load() } }, enabled = !loading) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.panel_cd_refresh))
                     }
                 },
             )
@@ -101,7 +104,7 @@ fun PanelForecastScreen(nav: NavController) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text("统计 usage.jsonl…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.panel_forecast_loading), style = MaterialTheme.typography.bodySmall)
                     }
                 }
 
@@ -112,7 +115,7 @@ fun PanelForecastScreen(nav: NavController) {
                 ) {
                     Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp))
                     Spacer(Modifier.height(10.dp))
-                    Text("用量统计失败", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.panel_forecast_failed), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         error ?: "",
@@ -121,7 +124,7 @@ fun PanelForecastScreen(nav: NavController) {
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(14.dp))
-                    Button(onClick = { scope.launch { load() } }) { Text("重试") }
+                    Button(onClick = { scope.launch { load() } }) { Text(stringResource(R.string.panel_retry)) }
                 }
 
                 fc != null -> ForecastContent(fc!!, useDay7, { useDay7 = it })
@@ -166,18 +169,18 @@ private fun ForecastContent(
     ) {
         // 口径切换：FilterChip（默认「近 7 天日均」）
         Column {
-            Text("预测口径", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            Text(stringResource(R.string.panel_forecast_mode_title), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = !useDay7,
                     onClick = { onToggleMode(false) },
-                    label = { Text("近 24h 速率") },
+                    label = { Text(stringResource(R.string.panel_forecast_mode_24h)) },
                 )
                 FilterChip(
                     selected = useDay7,
                     onClick = { onToggleMode(true) },
-                    label = { Text("近 7 天日均") },
+                    label = { Text(stringResource(R.string.panel_forecast_mode_7d)) },
                 )
             }
         }
@@ -185,15 +188,15 @@ private fun ForecastContent(
         // 2 + 1 三张 metric 卡
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             MetricCard(
-                title = "今日请求",
+                title = stringResource(R.string.panel_forecast_today_req),
                 value = fmtCount(fc.todayReq),
-                caption = "成功 ${fmtCount(fc.todayOk)} · 失败 ${fmtCount(fc.todayFail)}",
+                caption = stringResource(R.string.panel_forecast_today_req_caption, fmtCount(fc.todayOk), fmtCount(fc.todayFail)),
                 modifier = Modifier.weight(1f),
             )
             MetricCard(
-                title = "本月预计",
-                value = "~${fmtCount(monthProj)}",
-                caption = "±25%：${fmtCount(monthLow)} ~ ${fmtCount(monthHigh)}",
+                title = stringResource(R.string.panel_forecast_month_est),
+                value = stringResource(R.string.panel_forecast_month_value, fmtCount(monthProj)),
+                caption = stringResource(R.string.panel_forecast_month_caption, fmtCount(monthLow), fmtCount(monthHigh)),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -203,20 +206,20 @@ private fun ForecastContent(
         val limitCaption: String
         if (fc.dailyLimit <= 0) {
             limitWarn = false
-            limitValue = "未设置每日上限"
-            limitCaption = "可在设置里开启「每日请求上限」，这里会算还剩多少请求 / 多少小时到上限"
+            limitValue = stringResource(R.string.panel_forecast_limit_none)
+            limitCaption = stringResource(R.string.panel_forecast_limit_none_caption)
         } else if (fc.remainToday <= 0L) {
             limitWarn = true
-            limitValue = "已达每日上限"
-            limitCaption = "今日 ${fmtCount(fc.todayReq)} / ${fmtCount(fc.dailyLimit.toLong())} 请求"
+            limitValue = stringResource(R.string.panel_forecast_limit_reached)
+            limitCaption = stringResource(R.string.panel_forecast_limit_reached_caption, fmtCount(fc.todayReq), fmtCount(fc.dailyLimit.toLong()))
         } else {
-            val hText = if (hoursToLimit >= 0.0) "约 ${fmtHours(hoursToLimit)}到上限" else "当前口径速率不足，暂无法估算小时"
+            val hText = if (hoursToLimit >= 0.0) stringResource(R.string.panel_forecast_hours_to_limit, fmtHours(hoursToLimit)) else stringResource(R.string.panel_forecast_rate_insufficient)
             limitWarn = fc.remainToday.toDouble() < fc.dailyLimit * 0.2
-            limitValue = "剩 ${fmtCount(fc.remainToday)} 请求"
-            limitCaption = "每日上限 ${fmtCount(fc.dailyLimit.toLong())} · $hText"
+            limitValue = stringResource(R.string.panel_forecast_limit_remain, fmtCount(fc.remainToday))
+            limitCaption = stringResource(R.string.panel_forecast_limit_caption, fmtCount(fc.dailyLimit.toLong()), hText)
         }
         MetricCard(
-            title = "距每日上限",
+            title = stringResource(R.string.panel_forecast_limit_title),
             value = limitValue,
             caption = limitCaption,
             modifier = Modifier.fillMaxWidth(),
@@ -228,7 +231,7 @@ private fun ForecastContent(
         NotesCard(fc, useDay7)
 
         Text(
-            "数据来自本机 usage.jsonl；不含价格，只按请求数估算。预测按最近速度估算，仅供参照。",
+            stringResource(R.string.panel_forecast_footer),
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant,
         )
@@ -287,7 +290,7 @@ private fun WeekChart(days: List<UsageForecast.Bucket>) {
 
     MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
-            Text("近 7 天每日请求", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.panel_forecast_week_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 days.forEach { b ->
@@ -339,19 +342,19 @@ private fun DetailCard(fc: UsageForecast.Forecast) {
     val cs = MaterialTheme.colorScheme
     MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("今日明细", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.panel_forecast_detail_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCell("成功", fmtCount(fc.todayOk), Modifier.weight(1f), cs.onSurface)
+                StatCell(stringResource(R.string.panel_forecast_ok), fmtCount(fc.todayOk), Modifier.weight(1f), cs.onSurface)
                 StatCell(
-                    "失败",
+                    stringResource(R.string.panel_forecast_fail),
                     fmtCount(fc.todayFail),
                     Modifier.weight(1f),
                     if (fc.todayFail > 0L) cs.error else cs.onSurface,
                 )
-                StatCell("平均/小时", fmtPerHour(fc.perHour), Modifier.weight(1f), cs.onSurface)
+                StatCell(stringResource(R.string.panel_forecast_per_hour), fmtPerHour(fc.perHour), Modifier.weight(1f), cs.onSurface)
             }
             Text(
-                "近 7 天日均 ≈ ${fmtCount(fc.perDay7.roundToLong())} 请求/天 · 今日已过 ${fmtHours(fc.elapsedHours)}",
+                stringResource(R.string.panel_forecast_detail_line, fmtCount(fc.perDay7.roundToLong()), fmtHours(fc.elapsedHours)),
                 style = MaterialTheme.typography.labelSmall,
                 color = cs.onSurfaceVariant,
                 maxLines = 2,
@@ -386,15 +389,15 @@ private fun StatCell(label: String, value: String, mod: Modifier, color: Color) 
 private fun NotesCard(fc: UsageForecast.Forecast, useDay7: Boolean) {
     MagpieCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("口径说明", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            NoteLine("今日速率 = 今日请求 ÷ 今日已过 ${fmtHours(fc.elapsedHours)}（不足半小时按 0.5 小时算）")
-            NoteLine("近 7 天日均 ≈ ${fmtCount(fc.perDay7.roundToLong())} 请求/天（今天按已过时长折算成整天后再平均）")
+            Text(stringResource(R.string.panel_forecast_notes_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            NoteLine(stringResource(R.string.panel_forecast_note_rate, fmtHours(fc.elapsedHours)))
+            NoteLine(stringResource(R.string.panel_forecast_note_day7, fmtCount(fc.perDay7.roundToLong())))
             if (useDay7) {
-                NoteLine("本月预计 ≈ 近 7 天日均 × 本月天数，给出 ±25% 区间")
-                NoteLine("距每日上限 = max(0, 每日上限 − 今日请求)，剩余小时 = 剩余请求 ÷ (近 7 天日均 ÷ 24)")
+                NoteLine(stringResource(R.string.panel_forecast_note_month_7d))
+                NoteLine(stringResource(R.string.panel_forecast_note_limit_7d))
             } else {
-                NoteLine("本月预计 ≈ 今日近 24h 速率 × 24 × 本月天数，给出 ±25% 区间")
-                NoteLine("距每日上限 = max(0, 每日上限 − 今日请求)，剩余小时 = 剩余请求 ÷ 今日速率")
+                NoteLine(stringResource(R.string.panel_forecast_note_month_24h))
+                NoteLine(stringResource(R.string.panel_forecast_note_limit_24h))
             }
         }
     }
@@ -425,8 +428,8 @@ private fun fmtPerHour(v: Double): String = String.format(Locale.US, "%.1f", v)
 private fun fmtHours(h: Double): String {
     if (h < 0.0) return "—"
     return when {
-        h < 1.0 -> String.format(Locale.US, "%.0f 分钟", h * 60)
-        h < 24.0 -> String.format(Locale.US, "%.1f 小时", h)
-        else -> String.format(Locale.US, "%.1f 天", h / 24.0)
+        h < 1.0 -> AppStrings.g(R.string.panel_dur_minutes, String.format(Locale.US, "%.0f", h * 60))
+        h < 24.0 -> AppStrings.g(R.string.panel_dur_hours, String.format(Locale.US, "%.1f", h))
+        else -> AppStrings.g(R.string.panel_dur_days, String.format(Locale.US, "%.1f", h / 24.0))
     }
 }

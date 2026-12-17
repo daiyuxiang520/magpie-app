@@ -55,10 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.R
 import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.ui.theme.MagpieStatus
 
@@ -131,9 +133,9 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
                 Column(Modifier.weight(1f)) {
                     Text(
                         when {
-                            firstLoad -> "正在读取网关状态"
-                            running -> "网关运行中"
-                            else -> "网关已停止"
+                            firstLoad -> stringResource(R.string.home_status_loading)
+                            running -> stringResource(R.string.home_status_running)
+                            else -> stringResource(R.string.home_status_stopped)
                         },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
@@ -143,9 +145,9 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             when {
-                                firstLoad -> "首次探测端口，约 1 秒"
-                                running -> "已运行 ${fmtUptime(ui.status.uptimeMs)}"
-                                else -> "点下方「启动」拉起网关"
+                                firstLoad -> stringResource(R.string.home_status_first_probe)
+                                running -> stringResource(R.string.home_running_for, fmtUptime(ui.status.uptimeMs))
+                                else -> stringResource(R.string.home_status_start_hint)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -156,9 +158,9 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
                         // 端口号本身在「面板」「网关」入口和设置页都能看到，不必占首页。
                         if (running && ui.loaded) {
                             Spacer(Modifier.width(8.dp))
-                            ProbeDot("面板", ui.panelReachable)
+                            ProbeDot(stringResource(R.string.home_probe_panel), ui.panelReachable)
                             Spacer(Modifier.width(6.dp))
-                            ProbeDot("网关", ui.gatewayReachable)
+                            ProbeDot(stringResource(R.string.home_probe_gateway), ui.gatewayReachable)
                         }
                     }
                 }
@@ -168,7 +170,7 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
             // 原来 2×2 四格里「运行时长」和上面的「已运行 X」完全重复，两个端口号也不常看。
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 StatTile(
-                    label = "今日请求",
+                    label = stringResource(R.string.home_today_requests),
                     value = when {
                         !ui.loaded -> "—"
                         ui.todayReq < 0 -> "—"
@@ -178,7 +180,7 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
                     modifier = Modifier.weight(1f),
                 )
                 StatTile(
-                    label = "失败",
+                    label = stringResource(R.string.home_today_failed),
                     value = when {
                         !ui.loaded || ui.todayReq < 0 -> "—"
                         else -> ui.todayFail.toString()
@@ -187,7 +189,7 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
                     modifier = Modifier.weight(1f),
                     danger = ui.loaded && ui.todayFail > 0,
                     onHintClick = { nav.navigate("failures") },
-                    hint = if (ui.loaded && ui.todayFail > 0) "查看明细" else "",
+                    hint = if (ui.loaded && ui.todayFail > 0) stringResource(R.string.home_view_details) else "",
                 )
             }
 
@@ -217,21 +219,21 @@ internal fun StatusCard(ui: HomeUi, nav: NavController, onRetry: () -> Unit = {}
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp),
                             ) {
-                                Text("重启网关", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.home_restart_gateway), style = MaterialTheme.typography.labelMedium)
                             }
                             TextButton(
                                 onClick = { nav.navigate("log") },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp),
                             ) {
-                                Text("查看日志", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.home_view_log), style = MaterialTheme.typography.labelMedium)
                             }
                             TextButton(
                                 onClick = { nav.navigate("settings") },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp),
                             ) {
-                                Text("检查设置", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.home_check_settings), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -343,7 +345,7 @@ internal fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
                 Icon(if (ui.status.running) Icons.Default.Stop else Icons.Default.PlayArrow, null, Modifier.size(20.dp))
             }
             Spacer(Modifier.width(6.dp))
-            Text(if (ui.status.running) "停止" else "启动")
+            Text(if (ui.status.running) stringResource(R.string.home_action_stop) else stringResource(R.string.home_action_start))
         }
         OutlinedButton(
             onClick = { vm.restart() },
@@ -353,7 +355,7 @@ internal fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
         ) {
             Icon(Icons.Default.Refresh, null, Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
-            Text("重启")
+            Text(stringResource(R.string.home_action_restart))
         }
     }
 }
@@ -370,27 +372,28 @@ internal fun ControlRow(ui: HomeUi, vm: HomeViewModel) {
 internal fun HomeNavCard(nav: NavController, ui: HomeUi) {
     MagpieCard(modifier = Modifier.fillMaxWidth()) {
         Column {
-            SectionLabel("数据")
-            NavRow("账号额度", "哪个账号快用完", Icons.Default.Key) { nav.navigate("panelAccounts") }
-            NavRow("用量预测", "这月会用多少", Icons.Default.Insights) { nav.navigate("panelForecast") }
-            NavRow("模型对比", "哪条上游更稳", Icons.Default.SettingsEthernet) { nav.navigate("compare") }
+            SectionLabel(stringResource(R.string.home_section_data))
+            NavRow(stringResource(R.string.home_nav_accounts), stringResource(R.string.home_nav_accounts_sub), Icons.Default.Key) { nav.navigate("panelAccounts") }
+            NavRow(stringResource(R.string.home_nav_forecast), stringResource(R.string.home_nav_forecast_sub), Icons.Default.Insights) { nav.navigate("panelForecast") }
+            NavRow(stringResource(R.string.home_nav_compare), stringResource(R.string.home_nav_compare_sub), Icons.Default.SettingsEthernet) { nav.navigate("compare") }
 
             HorizontalDivider(
                 Modifier.padding(start = 56.dp, top = 2.dp, bottom = 2.dp),
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
 
-            SectionLabel("工具")
-            NavRow("面板", "网关、密钥、配置", Icons.Default.Dashboard) { nav.navigate("panelNative") }
-            NavRow("完整面板", "WebView 版控制台：全部功能", Icons.Default.Language) { nav.navigate("panel") }
+            SectionLabel(stringResource(R.string.home_section_tools))
+            NavRow(stringResource(R.string.home_nav_panel), stringResource(R.string.home_nav_panel_sub), Icons.Default.Dashboard) { nav.navigate("panelNative") }
+            NavRow(stringResource(R.string.home_nav_full_panel), stringResource(R.string.home_nav_full_panel_sub), Icons.Default.Language) { nav.navigate("panel") }
             NavRow(
-                "供应商",
-                if (ui.providerCount > 0) "已接入 ${'$'}{ui.providerCount} 个上游" else "管理上游 API Key",
+                stringResource(R.string.home_nav_providers),
+                if (ui.providerCount > 0) stringResource(R.string.home_providers_connected, ui.providerCount) else stringResource(R.string.home_providers_manage),
                 Icons.AutoMirrored.Filled.List,
             ) { nav.navigate("providers") }
-            NavRow("插件", "安装前看清来源与风险", Icons.Default.Build) { nav.navigate("plugins") }
-            NavRow("用量", "请求数、tokens 与每日趋势", Icons.Default.BarChart) { nav.navigate("usage") }
-            NavRow("日志", "网关实时输出", Icons.AutoMirrored.Filled.Article) { nav.navigate("log") }
+            NavRow(stringResource(R.string.home_nav_plugins), stringResource(R.string.home_nav_plugins_sub), Icons.Default.Build) { nav.navigate("plugins") }
+            NavRow(stringResource(R.string.home_nav_route_policy), stringResource(R.string.home_nav_route_policy_sub), Icons.AutoMirrored.Filled.List) { nav.navigate("routePolicy") }
+            NavRow(stringResource(R.string.home_nav_usage), stringResource(R.string.home_nav_usage_sub), Icons.Default.BarChart) { nav.navigate("usage") }
+            NavRow(stringResource(R.string.home_nav_log), stringResource(R.string.home_nav_log_sub), Icons.AutoMirrored.Filled.Article) { nav.navigate("log") }
         }
     }
 }

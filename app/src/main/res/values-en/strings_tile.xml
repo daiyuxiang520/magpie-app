@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Quick Settings tile: three-state labels shown in the panel -->
+    <string name="tile_label">magpie gateway</string>
+    <string name="tile_label_running">magpie running</string>
+    <string name="tile_label_starting">magpie starting</string>
+    <string name="tile_label_stopped">magpie stopped</string>
+    <!-- Subtitle (Android 10+): show today's count/tokens when available, otherwise fall back to ports -->
+    <string name="tile_sub_today">Today %1$d reqs · %2$s tok</string>
+    <string name="tile_sub_starting">Starting · 3–8s</string>
+    <string name="tile_sub_starting_slow">Slow start · still waiting</string>
+    <string name="tile_sub_ports">Panel %1$d · Gateway %2$d</string>
+    <!-- Shown when the foreground service is restricted by the system -->
+    <string name="tile_toast_start_failed">Start blocked by the system; open the magpie app and try again</string>
+</resources>

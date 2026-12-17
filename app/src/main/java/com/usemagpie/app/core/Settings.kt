@@ -62,7 +62,7 @@ class Settings private constructor(
             webKey = webKey,
             gatewayKey = gatewayKey,
             feedUrl = migrateFeed(sp.getString(KEY_FEED, null)),
-            batterySaver = sp.getBoolean(KEY_SAVER, false),
+            batterySaver = false, // 已去掉省电档：始终响应优先（永久持锁 + 2min 兜底）
             dailyReqLimit = sp.getInt(KEY_DAILY_REQ_LIMIT, 0).coerceAtLeast(0),
             dailyFailLimit = sp.getInt(KEY_DAILY_FAIL_LIMIT, 0).coerceAtLeast(0),
             quotaAlertOn = sp.getBoolean(KEY_QUOTA_ALERT_ON, true),
@@ -90,13 +90,15 @@ class Settings private constructor(
     fun setGatewayKey(k: String) { val v = k.trim(); sp.edit().putString(KEY_GATEWAY_KEY, v).apply(); _state.value = _state.value.copy(gatewayKey = v) }
 
     /**
-     * 设置面板 webKey：trim 后校验长度 >=16 且只含 [A-Za-z0-9-._~]；
+     * 设置面板 webKey：trim 后校验长度 16..128 且只含 [A-Za-z0-9-._~]；
      * 用 commit() 同步落盘（webKey 低频写，避免进程被杀时丢写），并同步更新内存 StateFlow。
      * 返回 true = 真的改了；非法或与当前值相同返回 false。
      */
+    @Synchronized
     fun setWebKey(k: String): Boolean {
         val v = k.trim()
         if (v.length < 16) return false
+        if (v.length > 128) return false   // 异常超长值直接拒绝（防止被脏数据写进 URL）
         val allowed = v.all { c ->
             c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c == '-' || c == '.' || c == '_' || c == '~'
         }
@@ -106,13 +108,17 @@ class Settings private constructor(
         if (ok) _state.value = _state.value.copy(webKey = v)
         return ok
     }
-    /** 省电档位开关。切换后立即取消旧档位排的闹钟/Job 并按新档位重排（KeepAlive.applyPowerProfile）。 */
-    fun setBatterySaver(b: Boolean) {
-        sp.edit().putBoolean(KEY_SAVER, b).apply()
-        _state.value = _state.value.copy(batterySaver = b)
-        val ctx = app ?: return
-        try { KeepAlive.applyPowerProfile(ctx) } catch (_: Exception) {}
-    }
+
+    /**
+     * 采用「我们自己网关子进程」实际在用的面板 key（与保存值不同才写入，校验同 setWebKey）。
+     * 用于：网关可能不认 MAGPIE_WEB_KEY、每次 run 用新 key —— App 自动对齐，用户不必再手动换 URL。
+     * 只允许来源是我们自己的子进程输出；外来实例的 key 绝不采用（安全）。
+     * 加 @Synchronized：pumpOutput 在 IO 线程调用，用户重置/导入在其它线程，避免并发写竞态。
+     */
+    @Synchronized
+    fun adoptWebKey(k: String): Boolean = setWebKey(k)
+    /** 省电档已移除：保留函数签名以兼容旧调用，但固定响应优先（no-op）。 */
+    fun setBatterySaver(b: Boolean) { /* removed */ }
 
     /** 每日请求数上限。0＝关闭；coerceAtLeast(0) 防止负数。 */
     fun setDailyReqLimit(v: Int) {
@@ -140,6 +146,7 @@ class Settings private constructor(
         _state.value = _state.value.copy(quotaAlertPct = n)
     }
 
+    @Synchronized
     fun regenerateWebKey(): String { val k = genKey(); sp.edit().putString(KEY_WEB, k).commit(); _state.value = _state.value.copy(webKey = k); return k }
 
     val panelHost: String get() = if (_state.value.allowLan) "0.0.0.0" else "127.0.0.1"

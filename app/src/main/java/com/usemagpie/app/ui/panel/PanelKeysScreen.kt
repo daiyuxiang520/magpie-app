@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,6 +21,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.compose.ui.res.stringResource
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.PanelApi
 import com.usemagpie.app.ui.theme.MagpieCard
 import kotlinx.coroutines.launch
@@ -40,10 +44,18 @@ fun PanelKeysScreen(nav: NavController) {
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var busyKey by remember { mutableStateOf<String?>(null) }
-    /** rotate 后拿到的新明文密钥，弹窗展示一次（用户复制后关闭）。 */
+    /** rotate / 新增后拿到的新明文密钥，弹窗展示一次（用户复制后关闭）。 */
     var rotatedSecret by remember { mutableStateOf<String?>(null) }
+    /** 明文弹窗标题（轮换 or 新增）。 */
+    var secretTitle by remember { mutableStateOf(AppStrings.g(R.string.panel_keys_rotate_title)) }
     /** 重命名弹窗的目标 key。 */
     var renameTarget by remember { mutableStateOf<PanelApi.KeyRow?>(null) }
+    /** 删除确认目标。 */
+    var deleteTarget by remember { mutableStateOf<PanelApi.KeyRow?>(null) }
+    /** 新增密钥弹窗。 */
+    var addOpen by remember { mutableStateOf(false) }
+    var addName by remember { mutableStateOf("") }
+    var addBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val snackbar = remember { SnackbarHostState() }
@@ -64,9 +76,9 @@ fun PanelKeysScreen(nav: NavController) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("网关密钥", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(stringResource(R.string.panel_keys_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text(
-                            "${resp?.keys?.size ?: 0} 把 · 与完整面板同一份数据",
+                            stringResource(R.string.panel_keys_sub, resp?.keys?.size ?: 0),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -75,12 +87,15 @@ fun PanelKeysScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.panel_cd_back))
                     }
                 },
                 actions = {
+                    IconButton(onClick = { addOpen = true }, enabled = !loading) {
+                        Icon(Icons.Default.Add, stringResource(R.string.panel_keys_add_cd))
+                    }
                     IconButton(onClick = { scope.launch { load() } }, enabled = !loading) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.panel_cd_refresh))
                     }
                 },
             )
@@ -93,7 +108,7 @@ fun PanelKeysScreen(nav: NavController) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text("读取密钥列表…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.panel_keys_loading), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 error != null -> Column(
@@ -103,7 +118,7 @@ fun PanelKeysScreen(nav: NavController) {
                 ) {
                     Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp))
                     Spacer(Modifier.height(10.dp))
-                    Text("密钥列表读取失败", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.panel_keys_failed), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         error ?: "",
@@ -112,7 +127,7 @@ fun PanelKeysScreen(nav: NavController) {
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
                     Spacer(Modifier.height(14.dp))
-                    Button(onClick = { scope.launch { load() } }) { Text("重试") }
+                    Button(onClick = { scope.launch { load() } }) { Text(stringResource(R.string.panel_retry)) }
                 }
                 else -> {
                     val keys = resp?.keys.orEmpty()
@@ -129,11 +144,13 @@ fun PanelKeysScreen(nav: NavController) {
                                     scope.launch {
                                         when (act) {
                                             "rename" -> { renameTarget = k }
+                                            "delete" -> { deleteTarget = k }
                                             "rotate" -> {
                                                 busyKey = k.id
                                                 PanelApi.keyAction(nav.context, "rotate-key", k.id)
                                                     .onSuccess { r ->
                                                         r.secret?.let { s ->
+                                                            secretTitle = AppStrings.g(R.string.panel_keys_rotate_title)
                                                             rotatedSecret = s
                                                             clipboard.setText(AnnotatedString(s))
                                                         }
@@ -165,10 +182,10 @@ fun PanelKeysScreen(nav: NavController) {
     rotatedSecret?.let { s ->
         AlertDialog(
             onDismissRequest = { rotatedSecret = null },
-            title = { Text("密钥已轮换") },
+            title = { Text(secretTitle) },
             text = {
                 Column {
-                    Text("新密钥已复制到剪贴板，只在本次展示：")
+                    Text(stringResource(R.string.panel_keys_secret_copied))
                     Spacer(Modifier.height(8.dp))
                     Text(
                         s,
@@ -182,8 +199,8 @@ fun PanelKeysScreen(nav: NavController) {
             confirmButton = {
                 TextButton(onClick = {
                     rotatedSecret = null
-                    scope.launch { snackbar.showSnackbar("已复制新密钥") }
-                }) { Text("好") }
+                    scope.launch { snackbar.showSnackbar(AppStrings.g(R.string.panel_keys_toast_copied)) }
+                }) { Text(stringResource(R.string.panel_ok)) }
             },
         )
     }
@@ -193,13 +210,13 @@ fun PanelKeysScreen(nav: NavController) {
         var name by remember(target.id) { mutableStateOf(target.name) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("重命名密钥") },
+            title = { Text(stringResource(R.string.panel_keys_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
                     singleLine = true,
-                    label = { Text("名称") },
+                    label = { Text(stringResource(R.string.panel_name)) },
                 )
             },
             confirmButton = {
@@ -216,9 +233,82 @@ fun PanelKeysScreen(nav: NavController) {
                             busyKey = null
                         }
                     },
-                ) { Text("保存") }
+                ) { Text(stringResource(R.string.panel_save)) }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("取消") } },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text(stringResource(R.string.panel_cancel)) } },
+        )
+    }
+
+    // 新增密钥弹窗
+    if (addOpen) {
+        AlertDialog(
+            onDismissRequest = { if (!addBusy) addOpen = false },
+            title = { Text(stringResource(R.string.panel_keys_add_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = addName,
+                        onValueChange = { addName = it },
+                        singleLine = true,
+                        enabled = !addBusy,
+                        label = { Text(stringResource(R.string.panel_name)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        stringResource(R.string.panel_keys_add_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !addBusy && addName.isNotBlank(),
+                    onClick = {
+                        val n = addName.trim()
+                        addBusy = true
+                        scope.launch {
+                            PanelApi.addKey(nav.context, n)
+                                .onSuccess { r ->
+                                    resp = PanelApi.KeysResp(keys = r.keys)
+                                    r.secret?.let { s ->
+                                        secretTitle = AppStrings.g(R.string.panel_keys_created_title)
+                                        rotatedSecret = s
+                                        clipboard.setText(AnnotatedString(s))
+                                    }
+                                    addOpen = false
+                                    addName = ""
+                                }
+                                .onFailure { snackbar.showSnackbar(AppStrings.g(R.string.panel_keys_toast_add_failed, it.message ?: "")) }
+                            addBusy = false
+                        }
+                    },
+                ) { Text(if (addBusy) stringResource(R.string.panel_keys_creating) else stringResource(R.string.panel_keys_create)) }
+            },
+            dismissButton = { TextButton(enabled = !addBusy, onClick = { addOpen = false }) { Text(stringResource(R.string.panel_cancel)) } },
+        )
+    }
+
+    // 删除确认
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.panel_keys_delete_title)) },
+            text = { Text(stringResource(R.string.panel_keys_delete_msg, target.name.ifBlank { target.id })) },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleteTarget = null
+                    busyKey = target.id
+                    scope.launch {
+                        PanelApi.removeKey(nav.context, target.id)
+                            .onSuccess { r -> resp = PanelApi.KeysResp(keys = r.keys) }
+                            .onFailure { snackbar.showSnackbar(AppStrings.g(R.string.panel_keys_toast_delete_failed, it.message ?: "")) }
+                        busyKey = null
+                    }
+                }) { Text(stringResource(R.string.panel_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.panel_cancel)) } },
         )
     }
 }
@@ -239,20 +329,16 @@ private fun KeyRowView(k: PanelApi.KeyRow, busy: Boolean, onMenu: (String) -> Un
                     )
                     if (k.lan) {
                         Spacer(Modifier.width(6.dp))
-                        BadgeChip("LAN 默认", MaterialTheme.colorScheme.secondaryContainer)
+                        BadgeChip(stringResource(R.string.panel_keys_badge_lan), MaterialTheme.colorScheme.secondaryContainer)
                     }
                     if (k.off) {
                         Spacer(Modifier.width(6.dp))
-                        BadgeChip("已停用", MaterialTheme.colorScheme.errorContainer)
+                        BadgeChip(stringResource(R.string.panel_status_disabled), MaterialTheme.colorScheme.errorContainer)
                     }
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    buildString {
-                        append(k.masked ?: k.id)
-                        append(" · ")
-                        append(if (k.models.isEmpty()) "不限模型" else "限 ${k.models.size} 个模型")
-                    },
+                    (k.masked ?: k.id) + " · " + (if (k.models.isEmpty()) stringResource(R.string.panel_keys_models_all) else stringResource(R.string.panel_keys_models_limited, k.models.size)),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -265,27 +351,31 @@ private fun KeyRowView(k: PanelApi.KeyRow, busy: Boolean, onMenu: (String) -> Un
             } else {
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.MoreVert, "操作", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.MoreVert, stringResource(R.string.panel_cd_actions), modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text("重命名") },
+                            text = { Text(stringResource(R.string.panel_keys_menu_rename)) },
                             onClick = { menuOpen = false; onMenu("rename") },
                         )
                         if (k.off) {
                             DropdownMenuItem(
-                                text = { Text("启用") },
+                                text = { Text(stringResource(R.string.panel_keys_menu_enable)) },
                                 onClick = { menuOpen = false; onMenu("on-key") },
                             )
                         } else {
                             DropdownMenuItem(
-                                text = { Text("停用") },
+                                text = { Text(stringResource(R.string.panel_keys_menu_disable)) },
                                 onClick = { menuOpen = false; onMenu("off-key") },
                             )
                         }
                         DropdownMenuItem(
-                            text = { Text("轮换密钥") },
+                            text = { Text(stringResource(R.string.panel_keys_menu_rotate)) },
                             onClick = { menuOpen = false; onMenu("rotate") },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.panel_delete), color = MaterialTheme.colorScheme.error) },
+                            onClick = { menuOpen = false; onMenu("delete") },
                         )
                     }
                 }

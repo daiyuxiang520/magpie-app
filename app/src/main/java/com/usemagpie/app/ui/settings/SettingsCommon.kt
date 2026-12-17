@@ -13,11 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 
 internal val CardShape = RoundedCornerShape(16.dp)
 
@@ -115,9 +118,9 @@ internal fun KeyLine(name: String, value: String, onCopy: () -> Unit, onReset: (
                 )
             }
             IconButton(onClick = onCopy, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.ContentCopy, "复制", Modifier.size(18.dp))
+                Icon(Icons.Default.ContentCopy, stringResource(R.string.settings_copy), Modifier.size(18.dp))
             }
-            TextButton(onClick = onReset) { Text("重置", style = MaterialTheme.typography.labelMedium) }
+            TextButton(onClick = onReset) { Text(stringResource(R.string.settings_reset), style = MaterialTheme.typography.labelMedium) }
         }
     }
 }
@@ -125,7 +128,7 @@ internal fun KeyLine(name: String, value: String, onCopy: () -> Unit, onReset: (
 // ── 工具 ──
 
 internal fun mask(k: String): String = when {
-    k.isBlank() -> "—"
+    k.isBlank() -> AppStrings.g(R.string.settings_dash)
     k.length <= 8 -> "•".repeat(k.length)
     k.length <= 20 -> k.take(4) + "•".repeat(k.length - 8) + k.takeLast(4)
     else -> k.take(11) + "•".repeat(16) + k.takeLast(4)

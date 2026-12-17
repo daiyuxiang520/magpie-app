@@ -25,6 +25,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.QuotaApi
 import com.usemagpie.app.core.QuotaHistory
 import com.usemagpie.app.core.Settings
@@ -42,7 +44,7 @@ import java.util.Locale
 internal fun displayName(q: QuotaApi.Quota): String {
     val who = q.alias.ifBlank { q.user }
     return if (who.isNotBlank()) "${q.name.ifBlank { q.provider }} ${maskAccount(who)}"
-    else q.name.ifBlank { q.provider }.ifBlank { "未知账号" }
+    else q.name.ifBlank { q.provider }.ifBlank { AppStrings.g(R.string.panel_quota_unknown_account).ifBlank { "未知账号" } }
 }
 
 /** 邮箱 / 账号名中间打码：abc***@x.com、zh***n。 */
@@ -63,9 +65,9 @@ internal fun maskAccount(raw: String): String {
 }
 
 internal fun kindLabel(kind: String): String = when (kind.trim()) {
-    "subscription" -> "订阅"
-    "plan" -> "套餐"
-    "balance" -> "余额"
+    "subscription" -> AppStrings.g(R.string.panel_quota_kind_subscription).ifBlank { "订阅" }
+    "plan" -> AppStrings.g(R.string.panel_quota_kind_plan).ifBlank { "套餐" }
+    "balance" -> AppStrings.g(R.string.panel_quota_kind_balance).ifBlank { "余额" }
     else -> kind.trim()
 }
 
@@ -73,7 +75,7 @@ internal fun walletText(w: QuotaApi.QuotaSpan): String {
     if (w.balanceText.isNotBlank()) return w.balanceText
     w.balance?.let { b ->
         val unit = if (w.unit.isNotBlank()) " ${w.unit}" else ""
-        return "${fmtNum(b)}$unit 剩余"
+        return AppStrings.g(R.string.panel_quota_wallet_remaining, fmtNum(b), unit).ifBlank { "${fmtNum(b)}$unit 剩余" }
     }
     return w.display
 }
@@ -91,15 +93,15 @@ internal fun pct(v: Double): String {
 }
 
 internal fun absTime(i: Instant): String =
-    DateTimeFormatter.ofPattern("M月d日 HH:mm").withZone(ZoneId.systemDefault()).format(i)
+    DateTimeFormatter.ofPattern(AppStrings.g(R.string.panel_quota_date_pattern).ifBlank { "M月d日 HH:mm" }).withZone(ZoneId.systemDefault()).format(i)
 
 internal fun resetText(i: Instant, now: Instant): String {
     val dur = Duration.between(now, i)
     val rel = when {
-        dur.isNegative || dur.isZero -> "即将重置"
-        dur.toMinutes() < 60L -> "${dur.toMinutes()} 分钟后重置"
-        dur.toHours() < 24L -> "${dur.toHours()} 小时后重置"
-        else -> "${dur.toDays()} 天后重置"
+        dur.isNegative || dur.isZero -> AppStrings.g(R.string.panel_quota_reset_soon).ifBlank { "即将重置" }
+        dur.toMinutes() < 60L -> AppStrings.g(R.string.panel_quota_reset_minutes, dur.toMinutes()).ifBlank { "${dur.toMinutes()} 分钟后重置" }
+        dur.toHours() < 24L -> AppStrings.g(R.string.panel_quota_reset_hours, dur.toHours()).ifBlank { "${dur.toHours()} 小时后重置" }
+        else -> AppStrings.g(R.string.panel_quota_reset_days, dur.toDays()).ifBlank { "${dur.toDays()} 天后重置" }
     }
     return "$rel · ${absTime(i)}"
 }

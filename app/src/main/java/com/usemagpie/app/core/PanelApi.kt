@@ -7,7 +7,9 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -149,7 +151,7 @@ object PanelApi {
     @Serializable
     data class RecentReq(
         val t: String = "",
-        /** 发起请求的客户端名（DSH Go / Claude Code / Codex…），usage.jsonl 的 agent 字段。 */
+        /** 发起请求的客户端名（Claude Code / Codex / Cursor…），usage.jsonl 的 agent 字段。 */
         val agent: String = "",
         val model: String = "",
         val provider: String = "",
@@ -271,7 +273,7 @@ object PanelApi {
         }
     }
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    internal val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     // ── 面板会话（cookie）─────────────────────────────────────────
     //
@@ -391,6 +393,26 @@ object PanelApi {
         runCatching { exec(ctx, "/api/state") }.mapBody()
 
 
+    /**
+     * 通用 POST：body 是 JSON 字符串，返回 (code, body)，非 2xx 不抛异常。
+     * 给供应商编辑、路由策略、插件安装这些写操作复用，避免每个页面各写一套 HttpURLConnection。
+     */
+    suspend fun postJson(ctx: Context, path: String, body: String = "{}", readMs: Int = 25_000): Result<Pair<Int, String>> =
+        runCatching { exec(ctx, path, post = true, postBody = body, readMs = readMs) }
+
+    /** 把 (code, body) 变成可读错误或解析成 [T]。写操作统一用它。 */
+    internal suspend inline fun <reified T> postAs(ctx: Context, path: String, body: String = "{}"): Result<T> =
+        postJson(ctx, path, body).mapCatching { (code, text) ->
+            when {
+                code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+                code !in 200..299 -> throw IllegalStateException(
+                    text.lineSequence().firstOrNull()?.take(160)?.takeIf { it.isNotBlank() } ?: "面板返回 HTTP $code",
+                )
+                text.isBlank() -> throw IllegalStateException("面板返回空响应")
+                else -> json.decodeFromString<T>(text)
+            }
+        }
+
     /** 通用 GET：返回 (code, body)，非 2xx 不抛异常（业务层如额度接口据此精确判 404）。同样 25s 读超时。 */
     suspend fun getJsonWithCode(ctx: Context, path: String): Result<Pair<Int, String>> = runCatching {
         exec(ctx, path, readMs = 25_000)
@@ -427,4 +449,24 @@ object PanelApi {
             }
             exec(ctx, "/api/caller-keys/$action", post = true, postBody = body)
         }.mapBodyChange()
+
+    /**
+     * 新增一把密钥（POST /api/caller-keys/add-key，body 只要 name）。
+     * 成功时响应里带新生成的明文 secret，只在这次返回，务必让用户当场复制。
+     */
+    suspend fun addKey(ctx: Context, name: String): Result<KeysChangeResp> = runCatching {
+        val body = buildJsonObject { put("name", name.trim()) }.toString()
+        val (code, text) = postJson(ctx, "/api/caller-keys/add-key", body).getOrThrow()
+        when {
+            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+            code !in 200..299 -> throw IllegalStateException(
+                text.lineSequence().firstOrNull()?.take(160)?.takeIf { it.isNotBlank() } ?: "面板返回 HTTP $code",
+            )
+            else -> json.decodeFromString<KeysChangeResp>(text)
+        }
+    }.onFailure { logPanelFailure(it) }
+
+    /** 删除一把密钥（POST /api/caller-keys/remove-key，body 是 {key: id}）。 */
+    suspend fun removeKey(ctx: Context, keyId: String): Result<KeysChangeResp> =
+        keyAction(ctx, "remove-key", keyId)
 }

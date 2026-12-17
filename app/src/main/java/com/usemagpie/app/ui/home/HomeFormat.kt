@@ -3,6 +3,8 @@ package com.usemagpie.app.ui.home
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 
 /** 首页用到的纯格式化/剪贴板小工具，与 Compose 无关，单独放一处便于复用。 */
 internal fun fmtSize(b: Long): String = when {
@@ -13,16 +15,16 @@ internal fun fmtSize(b: Long): String = when {
 }
 
 internal fun fmtUptime(ms: Long): String {
-    if (ms <= 0) return "刚刚"
+    if (ms <= 0) return AppStrings.g(R.string.home_duration_just_now)
     val s = ms / 1000
     val d = s / 86400
     val h = (s % 86400) / 3600
     val m = (s % 3600) / 60
     return when {
-        d > 0 -> "${d}天 ${h}小时"
-        h > 0 -> "${h}小时 ${m}分"
-        m > 0 -> "${m}分 ${s % 60}秒"
-        else -> "${s}秒"
+        d > 0 -> AppStrings.g(R.string.home_duration_days_hours, d, h)
+        h > 0 -> AppStrings.g(R.string.home_duration_hours_minutes, h, m)
+        m > 0 -> AppStrings.g(R.string.home_duration_minutes_seconds, m, s % 60)
+        else -> AppStrings.g(R.string.home_duration_seconds, s)
     }
 }
 
@@ -34,10 +36,10 @@ internal fun fmtUptimeShort(ms: Long): String {
     val h = (s % 86400) / 3600
     val m = (s % 3600) / 60
     return when {
-        d > 0 -> "${d}天${h}时"
-        h > 0 -> "${h}时${m}分"
-        m > 0 -> "${m}分${s % 60}秒"
-        else -> "${s}秒"
+        d > 0 -> AppStrings.g(R.string.home_duration_short_days_hours, d, h)
+        h > 0 -> AppStrings.g(R.string.home_duration_short_hours_minutes, h, m)
+        m > 0 -> AppStrings.g(R.string.home_duration_short_minutes_seconds, m, s % 60)
+        else -> AppStrings.g(R.string.home_duration_short_seconds, s)
     }
 }
 

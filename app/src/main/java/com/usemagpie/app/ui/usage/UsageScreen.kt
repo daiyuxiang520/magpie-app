@@ -21,12 +21,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.Usage
 import com.usemagpie.app.ui.theme.CardGap
 import com.usemagpie.app.ui.theme.PagePad
@@ -58,7 +61,7 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
             }.getOrDefault(false)
             Toast.makeText(
                 ctx,
-                if (ok) "已导出 ${vm.days.value} 天明细" else "导出失败",
+                if (ok) AppStrings.g(R.string.usage_export_done_days, vm.days.value) else AppStrings.g(R.string.usage_export_failed),
                 Toast.LENGTH_SHORT,
             ).show()
         }
@@ -67,17 +70,17 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("用量") },
-                navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
+                title = { Text(stringResource(R.string.usage_usage_title)) },
+                navigationIcon = { IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.usage_common_back)) } },
                 actions = {
                     // 同一模型走不同上游的延迟/成功率对比：入口放在用量页，数据同源 usage.jsonl
                     TextButton(onClick = { nav.navigate("compare") }) {
-                        Text("对比", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.usage_action_compare), style = MaterialTheme.typography.labelLarge)
                     }
                     IconButton(onClick = { exportLauncher.launch(vm.csvFileName()) }) {
-                        Icon(Icons.Default.FileDownload, "导出 CSV")
+                        Icon(Icons.Default.FileDownload, stringResource(R.string.usage_export_csv))
                     }
-                    IconButton(onClick = { vm.load() }, enabled = !loading) { Icon(Icons.Default.Refresh, "刷新") }
+                    IconButton(onClick = { vm.load() }, enabled = !loading) { Icon(Icons.Default.Refresh, stringResource(R.string.usage_common_refresh)) }
                 },
             )
         },
@@ -89,7 +92,7 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
             if (s == null) {
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("正在统计…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.usage_loading_stats), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 return@Column
             }
@@ -106,23 +109,23 @@ fun UsageScreen(nav: NavController, vm: UsageViewModel = viewModel()) {
                 item(key = "metrics") { MetricRow(s) }
                 item(key = "chart") { DayChart(s.byDay) }
                 item(key = "dayTable") { DayTable(s.byDayDetail) }
-                item(key = "byModelTitle") { SectionTitle("按模型", "前 ${minOf(12, s.byModel.size)} 个") }
+                item(key = "byModelTitle") { SectionTitle(stringResource(R.string.usage_section_by_model), stringResource(R.string.usage_section_top_n, minOf(12, s.byModel.size))) }
                 items(s.byModel.take(12), key = { "m:" + it.model }) { m ->
                     BarRow(
                         name = m.model,
                         value = m.req,
                         max = s.totalReq,
-                        detail = "入 ${Usage.fmtTokens(m.inTok)} · 出 ${Usage.fmtTokens(m.outTok)}",
+                        detail = stringResource(R.string.usage_bar_in_out, Usage.fmtTokens(m.inTok), Usage.fmtTokens(m.outTok)),
                     )
                 }
                 if (s.byProvider.isNotEmpty()) {
-                    item(key = "byProviderTitle") { SectionTitle("按供应商", null) }
+                    item(key = "byProviderTitle") { SectionTitle(stringResource(R.string.usage_section_by_provider), null) }
                     items(s.byProvider, key = { "p:" + it.provider }) { p ->
                         BarRow(
                             name = p.provider,
                             value = p.req,
                             max = s.totalReq,
-                            detail = "成功 ${p.req - p.fail} · 失败 ${p.fail}",
+                            detail = stringResource(R.string.usage_ok_fail, p.req - p.fail, p.fail),
                             danger = p.fail > 0,
                         )
                     }
@@ -138,7 +141,7 @@ private fun SegmentedRow(cur: Int, onPick: (Int) -> Unit) {
         Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        listOf(1 to "今日", 7 to "7 天", 30 to "30 天").forEach { (d, label) ->
+        listOf(1 to stringResource(R.string.usage_range_today), 7 to stringResource(R.string.usage_range_7d), 30 to stringResource(R.string.usage_range_30d)).forEach { (d, label) ->
             val sel = cur == d
             FilterChip(
                 selected = sel,
@@ -189,10 +192,10 @@ private fun EmptyState(days: Int) {
             modifier = Modifier.size(30.dp),
         )
         Spacer(Modifier.height(10.dp))
-        Text("最近 $days 天还没有请求记录", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.usage_empty_recent, days), style = MaterialTheme.typography.titleSmall)
         Spacer(Modifier.height(4.dp))
         Text(
-            "从 Agent 侧发一次请求后，这里会按天、按模型统计",
+            stringResource(R.string.usage_empty_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -203,9 +206,9 @@ private fun EmptyState(days: Int) {
 private fun MetricRow(s: Usage.Summary) {
     // 三格在 360dp 屏上各占 ~102dp：数字用 headlineSmall + 等宽数字，K/M 缩写不会换行。
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        MetricCard("请求", "${s.totalReq}", "成功 ${s.okReq} · 失败 ${s.failReq}", Modifier.weight(1f), danger = s.failReq > 0)
-        MetricCard("输入", Usage.fmtTokens(s.inTok), "tokens", Modifier.weight(1f))
-        MetricCard("输出", Usage.fmtTokens(s.outTok), "tokens", Modifier.weight(1f))
+        MetricCard(stringResource(R.string.usage_metric_requests), "${s.totalReq}", stringResource(R.string.usage_ok_fail, s.okReq, s.failReq), Modifier.weight(1f), danger = s.failReq > 0)
+        MetricCard(stringResource(R.string.usage_metric_input), Usage.fmtTokens(s.inTok), "tokens", Modifier.weight(1f))
+        MetricCard(stringResource(R.string.usage_metric_output), Usage.fmtTokens(s.outTok), "tokens", Modifier.weight(1f))
     }
 }
 
@@ -253,10 +256,10 @@ private fun DayChart(byDay: List<Pair<String, Long>>) {
     Card(Modifier.fillMaxWidth(), shape = CardShape) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("每日请求", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.usage_daily_requests), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "峰值 ${maxV}",
+                    stringResource(R.string.usage_peak, maxV),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

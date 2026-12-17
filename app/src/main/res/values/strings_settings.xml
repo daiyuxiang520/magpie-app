@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 通用 -->
+    <string name="settings_copy">复制</string>
+    <string name="settings_reset">重置</string>
+    <string name="settings_save">保存</string>
+    <string name="settings_unknown">未知</string>
+
+    <!-- 设置页顶栏 / 搜索 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_back">返回</string>
+    <string name="settings_search_placeholder">搜索设置项</string>
+    <string name="settings_clear">清空</string>
+    <string name="settings_no_match">没有匹配的设置项</string>
+    <string name="settings_no_match_hint">「%1$s」没有命中标题或说明，换个词试试</string>
+
+    <!-- 端口 -->
+    <string name="settings_section_ports">端口</string>
+    <string name="settings_ports_hint">改完需重启网关生效</string>
+    <string name="settings_label_panel">面板</string>
+    <string name="settings_label_gateway">网关</string>
+    <string name="settings_save_restart_gateway">保存并重启网关</string>
+
+    <!-- 运行 -->
+    <string name="settings_section_run">运行</string>
+    <string name="settings_auto_start">开机自启</string>
+    <string name="settings_auto_start_hint">设备重启后自动拉起网关</string>
+    <string name="settings_allow_lan">允许局域网访问</string>
+    <string name="settings_allow_lan_hint">同网段设备可用 http://手机IP:%1$d 打开面板</string>
+    <string name="settings_battery_saver">省电优先</string>
+    <string name="settings_battery_saver_hint_on">空闲 10 分钟放锁、闹钟 30 分钟；最坏要等兜底唤醒才响应请求。关掉＝永久持锁、5 分钟闹钟，响应最快但更耗电</string>
+    <string name="settings_battery_saver_hint_off">已关闭：永久持锁 + 5 分钟精确闹钟，响应最快</string>
+    <string name="settings_limit_title">限额提醒（0 = 不启用）</string>
+    <string name="settings_daily_req_limit">每日请求上限</string>
+    <string name="settings_daily_fail_limit">每日失败上限</string>
+    <string name="settings_save_limits">保存限额</string>
+
+    <!-- 外观 -->
+    <string name="settings_section_appearance">外观</string>
+    <string name="settings_dynamic_color">跟随系统动态取色</string>
+    <string name="settings_dynamic_color_hint">Android 12+ 用壁纸取色；关闭时固定 magpie 金色</string>
+
+    <!-- 访问密钥 -->
+    <string name="settings_section_web_key">访问密钥</string>
+    <string name="settings_panel_key">面板 key</string>
+    <string name="settings_panel_addr">面板地址 http://127.0.0.1:%1$d/?k=&lt;面板 key&gt;</string>
+    <string name="settings_key_last4">当前 key 末四位 %1$s · 重置后会自动重启网关</string>
+    <string name="settings_copy_panel_addr">复制面板地址（含 key）</string>
+
+    <!-- 诊断 -->
+    <string name="settings_section_diagnostics">诊断</string>
+    <string name="settings_crash_records">崩溃记录</string>
+    <string name="settings_crash_records_hint">崩溃时自动落盘，可查看 / 复制 / 导出 / 清空</string>
+
+    <!-- 额度预警 -->
+    <string name="settings_quota_alert_title">额度预警</string>
+    <string name="settings_quota_alert_hint">账号额度低于阈值时发通知（只读缓存，不触发厂商重读）</string>
+    <string name="settings_quota_alert_threshold">预警阈值</string>
+    <string name="settings_quota_alert_threshold_hint">额度剩余低于该百分比时提醒</string>
+
+    <!-- 配置备份：加密 -->
+    <string name="settings_backup_encrypt">用密码加密</string>
+    <string name="settings_backup_encrypt_hint">开启后导出为加密 JSON，导入时必须输入同一密码</string>
+    <string name="settings_backup_password">备份密码</string>
+    <string name="settings_backup_export_encrypted">加密导出</string>
+    <string name="settings_backup_pwd_note">密码只保存在内存里，App 重启后需重填；密码丢失则该备份无法恢复。</string>
+    <string name="settings_backup_pwd_prompt">这是加密备份，请输入导出时设置的密码</string>
+
+    <!-- Agent 接入 -->
+    <string name="settings_gateway_own_keys_hint">magpie 只认它自己开的密钥：面板 → 网关(Gateway) → 新建密钥，然后回来刷新。</string>
+    <string name="settings_gateway_use">使用</string>
+    <string name="settings_gateway_refresh">刷新</string>
+    <string name="settings_gateway_fill_first">填入第一条</string>
+    <string name="settings_gateway_key_label">网关密钥</string>
+    <string name="settings_gateway_testing">测试中…</string>
+    <string name="settings_gateway_test">测试连接</string>
+    <string name="settings_gateway_test_ok">连接正常 · %1$s</string>
+    <string name="settings_gateway_test_fail">连接失败 · %1$s</string>
+
+    <!-- 版本 -->
+    <string name="settings_section_version">版本</string>
+    <string name="settings_version_checking">检查中…</string>
+    <string name="settings_version_unchecked">未检查</string>
+    <string name="settings_version_failed">失败</string>
+    <string name="settings_version_has_update">有新版本</string>
+    <string name="settings_version_latest">已最新</string>
+    <string name="settings_version_builtin_gateway">内置网关 v%1$s</string>
+    <string name="settings_version_new_available">新版本 %1$s，去首页点「立即更新」</string>
+    <string name="settings_version_check_fail">检查失败：%1$s</string>
+    <string name="settings_version_no_feed">此构建未内置更新源，不检查版本更新</string>
+
+    <!-- 网关二进制 -->
+    <string name="settings_section_gateway_bin">网关二进制</string>
+    <string name="settings_gw_bin_desc">只替换 magpie 程序本体，不重装 App。切换后自动重启网关，出问题可回退内置版本。</string>
+    <string name="settings_gw_bin_current">当前 %1$s</string>
+    <string name="settings_gw_bin_latest">最新 %1$s</string>
+    <string name="settings_gw_bin_updatable"> · 可更新</string>
+    <string name="settings_gw_bin_latest_suffix"> · 已最新</string>
+    <string name="settings_gw_bin_downloaded">已下载 %1$s</string>
+    <string name="settings_gw_bin_downloading">下载中 %1$d%%</string>
+    <string name="settings_gw_bin_check">检查</string>
+    <string name="settings_gw_bin_downloading_label">下载中…</string>
+    <string name="settings_gw_bin_update">更新</string>
+    <string name="settings_gw_bin_revert">回退内置版本</string>
+
+    <!-- 后台保活 -->
+    <string name="settings_section_keep_alive">后台保活</string>
+    <string name="settings_keep_alive_desc">前台服务 + 10 秒看门狗 + 5 分钟闹钟 + JobScheduler 四层守护。缺任一项后台都可能被冻结。</string>
+    <string name="settings_keep_alive_health_hint">4 项系统权限的当前状态与一键跳转在下方「保活体检」卡片里。</string>
+    <string name="settings_autostart_whitelist">自启动白名单</string>
+    <string name="settings_app_details">应用详情</string>
+
+    <!-- 保活体检 -->
+    <string name="settings_section_keep_health">保活体检</string>
+    <string name="settings_keep_health_missing">缺一项就可能被系统冻结</string>
+    <string name="settings_keep_health_done">保活配置已完成</string>
+    <string name="settings_health_overlay">常驻悬浮图层</string>
+    <string name="settings_health_overlay_hint">前台服务在后台持续可见</string>
+    <string name="settings_health_battery">忽略电池优化</string>
+    <string name="settings_health_battery_hint">不在白名单里会被 Doze 冻结</string>
+    <string name="settings_health_alarm">精确闹钟</string>
+    <string name="settings_health_alarm_hint">兜底闹钟需要精确调度</string>
+    <string name="settings_health_notify">通知权限</string>
+    <string name="settings_health_notify_hint">前台服务通知被关会掉保活权重</string>
+    <string name="settings_freezer_title">ColorOS 防冻结（后台挂久会断的真因）</string>
+    <string name="settings_freezer_status">缓存冻结器：%1$s · 电池档位：%2$s</string>
+    <string name="settings_freezer_na">不适用</string>
+    <string name="settings_freezer_ok">冻结器已关闭，后台不会被冻。</string>
+    <string name="settings_freezer_bad">部分国产 ROM（ColorOS/MIUI 等）会冻结后台进程（端口还 LISTEN 但连不上）。用 adb 关掉冻结器：\nadb shell settings put global cached_apps_freezer disabled（需开发者选项·无线调试授权）</string>
+    <string name="settings_health_enabled">已开启</string>
+    <string name="settings_health_go_enable">去开启</string>
+
+    <!-- 非 composable 文案（snackbar / 导出导入 / 占位） -->
+    <string name="settings_dash">—</string>
+    <string name="settings_gateway_ip_placeholder">&lt;手机IP&gt;</string>
+    <string name="settings_unknown_error">未知错误</string>
+    <string name="settings_toast_port_saved">已保存，正在应用新端口</string>
+    <string name="settings_toast_port_invalid">端口需 1024-65535 且不能相同</string>
+    <string name="settings_toast_limits_saved">限额已保存</string>
+    <string name="settings_toast_limits_invalid">限额需在 0-1000000 之间</string>
+    <string name="settings_toast_panel_key_copied">已复制面板 key</string>
+    <string name="settings_toast_panel_key_reset">已重置并复制新面板 key</string>
+    <string name="settings_toast_panel_addr_copied">已复制带 key 的面板地址</string>
+    <string name="settings_toast_key_copied">已复制 %1$s</string>
+    <string name="settings_toast_gateway_key_saved">已保存，重启网关后生效</string>
+    <string name="settings_toast_gw_update_started">下载完成后自动重启网关</string>
+    <string name="settings_toast_gw_reverted">已回到内置网关</string>
+    <string name="settings_toast_read_backup_failed">读取备份文件失败</string>
+    <string name="settings_toast_set_password_first">请先设置密码</string>
+    <string name="settings_export_fail_write">导出失败：无法写入所选文件</string>
+    <string name="settings_export_encrypted_ok">已导出加密备份（导入时需要同一密码）</string>
+    <string name="settings_import_fail_msg">导入失败：%1$s</string>
+</resources>

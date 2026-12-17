@@ -25,6 +25,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
+import androidx.compose.ui.res.stringResource
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.QuotaApi
 import com.usemagpie.app.core.QuotaHistory
 import com.usemagpie.app.core.Settings
@@ -74,7 +77,7 @@ internal fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int, trend: 
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            q.name.ifBlank { q.provider }.ifBlank { "未知账号" },
+                            q.name.ifBlank { q.provider }.ifBlank { AppStrings.g(R.string.panel_quota_unknown_account) },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -136,7 +139,7 @@ internal fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int, trend: 
                                     modifier = Modifier.height(24.dp),
                                 ) {
                                     Text(
-                                        if (expanded) "收起" else "展开全部",
+                                        if (expanded) stringResource(R.string.panel_recent_collapse) else stringResource(R.string.panel_quota_expand_all),
                                         style = MaterialTheme.typography.labelSmall,
                                     )
                                 }
@@ -147,7 +150,7 @@ internal fun AccountCard(q: QuotaApi.Quota, now: Instant, alertPct: Int, trend: 
                     if (readAt != null) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "上次读取 ${absTime(readAt)}",
+                            stringResource(R.string.panel_quota_last_read, absTime(readAt)),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -173,7 +176,7 @@ internal fun WindowRow(w: QuotaApi.QuotaSpan, now: Instant, alertPct: Int) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                w.name.ifBlank { w.lane.ifBlank { "窗口" } },
+                w.name.ifBlank { w.lane.ifBlank { AppStrings.g(R.string.panel_quota_window) } },
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -183,7 +186,7 @@ internal fun WindowRow(w: QuotaApi.QuotaSpan, now: Instant, alertPct: Int) {
             Spacer(Modifier.width(8.dp))
             when {
                 w.unlimited -> Text(
-                    "不限量",
+                    stringResource(R.string.panel_quota_unlimited),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f),
@@ -203,7 +206,7 @@ internal fun WindowRow(w: QuotaApi.QuotaSpan, now: Instant, alertPct: Int) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "已用 ${pct(w.used)}",
+                        stringResource(R.string.panel_quota_used, pct(w.used)),
                         style = MaterialTheme.typography.labelMedium,
                         color = if (w.remaining <= alertPct.toDouble()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -231,7 +234,7 @@ internal fun WindowRow(w: QuotaApi.QuotaSpan, now: Instant, alertPct: Int) {
         }
         QuotaApi.parseInstant(w.runsOutAt)?.let {
             Text(
-                "额度将耗尽于 ${absTime(it)}",
+                stringResource(R.string.panel_quota_runs_out, absTime(it)),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -268,27 +271,27 @@ internal fun StatusBadge(signal: Signal, isError: Boolean, transient: Boolean = 
     val content: androidx.compose.ui.graphics.Color
     when {
         isError -> {
-            text = "读取失败"
+            text = stringResource(R.string.panel_read_failed)
             container = MaterialTheme.colorScheme.errorContainer
             content = MaterialTheme.colorScheme.onErrorContainer
         }
         transient -> {
-            text = "加载中"
+            text = stringResource(R.string.panel_quota_loading)
             container = MaterialTheme.colorScheme.surfaceVariant
             content = MaterialTheme.colorScheme.onSurfaceVariant
         }
         signal == Signal.BAD -> {
-            text = "已用完"
+            text = stringResource(R.string.panel_quota_used_up)
             container = MaterialTheme.colorScheme.errorContainer
             content = MaterialTheme.colorScheme.onErrorContainer
         }
         signal == Signal.WARN -> {
-            text = "快用完"
+            text = stringResource(R.string.panel_filter_near_limit)
             container = MaterialTheme.colorScheme.tertiaryContainer
             content = MaterialTheme.colorScheme.onTertiaryContainer
         }
         else -> {
-            text = "正常"
+            text = stringResource(R.string.panel_quota_status_ok)
             container = MaterialTheme.colorScheme.secondaryContainer
             content = MaterialTheme.colorScheme.onSecondaryContainer
         }
@@ -307,10 +310,10 @@ internal fun StatusBadge(signal: Signal, isError: Boolean, transient: Boolean = 
 
 /** 多条同文案读取失败聚合成一张卡：标题显示数量，文案折叠 2 行，点开列出账号。 */
 @Composable
-internal fun ErrorGroupCard(errorText: String, names: List<String>, label: String = "读取失败") {
+internal fun ErrorGroupCard(errorText: String, names: List<String>, label: String = AppStrings.g(R.string.panel_read_failed)) {
     var expanded by remember { mutableStateOf(false) }
     // 「无余额信息」是配置提示（key 不限量、中转站不返回余额），不是故障 → 用中性灰
-    val neutral = label == "无余额信息"
+    val neutral = label == AppStrings.g(R.string.panel_quota_no_balance_info)
     val accent = if (neutral) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
     val accentContainer = if (neutral) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer
     val accentOnContainer = if (neutral) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onErrorContainer
@@ -330,7 +333,7 @@ internal fun ErrorGroupCard(errorText: String, names: List<String>, label: Strin
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "${names.size} 个账号$label",
+                        stringResource(R.string.panel_quota_group_title, names.size, label),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f),
@@ -358,7 +361,7 @@ internal fun ErrorGroupCard(errorText: String, names: List<String>, label: Strin
                         contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
                         modifier = Modifier.height(26.dp),
                     ) {
-                        Text(if (expanded) "收起账号列表" else "展开 ${names.size} 个账号", style = MaterialTheme.typography.labelSmall)
+                        Text(if (expanded) stringResource(R.string.panel_quota_collapse_accounts) else stringResource(R.string.panel_quota_expand_accounts, names.size), style = MaterialTheme.typography.labelSmall)
                     }
                     if (expanded) {
                         names.forEach { n ->
@@ -389,7 +392,7 @@ internal fun BalanceLines(q: QuotaApi.Quota, muted: Boolean = false) {
         Spacer(Modifier.height(6.dp))
         val shared = q.sharedBalance.isNotBlank()
         Text(
-            if (shared) "余额 ${q.balance}（账号共用，不重复计）" else "余额 ${q.balance}",
+            if (shared) stringResource(R.string.panel_quota_balance_shared, q.balance) else stringResource(R.string.panel_quota_balance, q.balance),
             style = if (shared || muted) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
             color = if (shared || muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         )
@@ -455,15 +458,15 @@ internal fun ProviderCard(
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        provider.ifBlank { "未知账号" },
+                        provider.ifBlank { AppStrings.g(R.string.panel_quota_unknown_account) },
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (accountBalance.isNotBlank()) "${keys.size} 个 key · 账号余额 $accountBalance"
-                        else "${keys.size} 个 key",
+                        if (accountBalance.isNotBlank()) stringResource(R.string.panel_quota_keys_with_balance, keys.size, accountBalance)
+                        else stringResource(R.string.panel_quota_keys, keys.size),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -528,7 +531,7 @@ internal fun TrendLine(points: List<Pair<String, Double>>) {
     Spacer(Modifier.height(8.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            "近 ${points.size} 天",
+            stringResource(R.string.panel_quota_trend_days, points.size),
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant,
             modifier = Modifier.width(64.dp),
@@ -565,7 +568,7 @@ internal fun TrendLine(points: List<Pair<String, Double>>) {
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            points.first().first.let { if (it.length >= 10) it.substring(5) else it } + " → 今",
+            points.first().first.let { if (it.length >= 10) it.substring(5) else it } + " " + stringResource(R.string.panel_quota_trend_to_now),
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant,
         )
@@ -582,13 +585,13 @@ internal fun LightPackageHint(ctx: android.content.Context, onDismiss: () -> Uni
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "当前为轻量包 · 不含 JS 插件运行时，已为你关闭插件宿主（避免反复下载 bun 失败）；插件类供应商的额度读不出来，需要插件功能请装标准包",
+                stringResource(R.string.panel_quota_light_hint),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
             TextButton(onClick = onDismiss, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                Text("知道了", style = MaterialTheme.typography.labelSmall)
+                Text(stringResource(R.string.panel_quota_got_it), style = MaterialTheme.typography.labelSmall)
             }
         }
     }

@@ -28,6 +28,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
+import androidx.compose.ui.res.stringResource
+import com.usemagpie.app.R
+import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.PanelApi
 import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.core.RequestStats
@@ -105,15 +108,15 @@ fun PanelOverviewScreen(nav: NavController) {
             TopAppBar(
                 title = {
                     Column {
-                        Text("面板", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(stringResource(R.string.panel_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         // 不显示网关地址（127.0.0.1:3425 那种一看就是网址），给 App 化的副行
                         Text(
                             when {
-                                error != null -> "读取失败"
-                                loading && state == null -> "正在连接"
-                                state?.fetching == true -> "模型列表刷新中"
-                                state?.last == true -> "缓存数据 · 点击刷新更新"
-                                else -> "本地服务 · 运行中"
+                                error != null -> stringResource(R.string.panel_read_failed)
+                                loading && state == null -> stringResource(R.string.panel_sub_connecting)
+                                state?.fetching == true -> stringResource(R.string.panel_sub_refreshing)
+                                state?.last == true -> stringResource(R.string.panel_sub_cached)
+                                else -> stringResource(R.string.panel_sub_local_running)
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -124,12 +127,12 @@ fun PanelOverviewScreen(nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton(onClick = { nav.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.panel_cd_back))
                     }
                 },
                 actions = {
                     IconButton(onClick = { scope.launch { load(); loadLocal() } }, enabled = !loading) {
-                        Icon(Icons.Default.Refresh, "刷新")
+                        Icon(Icons.Default.Refresh, stringResource(R.string.panel_cd_refresh))
                     }
                 },
             )
@@ -141,7 +144,7 @@ fun PanelOverviewScreen(nav: NavController) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.height(10.dp))
-                        Text("读取面板状态…", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.panel_loading_status), style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 return@Column
@@ -167,7 +170,7 @@ fun PanelOverviewScreen(nav: NavController) {
                 if (s.agents.isNotEmpty()) {
                     item(key = "agentsTitle") {
                         Text(
-                            "接入的 Agent（${s.agents.size}）",
+                            stringResource(R.string.panel_agents_title, s.agents.size),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -192,7 +195,7 @@ fun PanelOverviewScreen(nav: NavController) {
                 // 不用 state.clients 那 118 个历史名单——那是「认识过谁」，不是「谁在用」
                 item(key = "activeTitle") {
                     Text(
-                        "活跃请求方",
+                        stringResource(R.string.panel_active_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -200,7 +203,7 @@ fun PanelOverviewScreen(nav: NavController) {
                 item(key = "active") { ActiveClientsCard(active) }
                 item(key = "recentTitle") {
                     Text(
-                        "最近请求",
+                        stringResource(R.string.panel_recent_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -215,19 +218,19 @@ fun PanelOverviewScreen(nav: NavController) {
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("额度", maxLines = 1) }
+                        ) { Text(stringResource(R.string.panel_btn_quota), maxLines = 1) }
                         OutlinedButton(
                             onClick = { nav.navigate("panelForecast") },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("预测", maxLines = 1) }
+                        ) { Text(stringResource(R.string.panel_btn_forecast), maxLines = 1) }
                         OutlinedButton(
                             onClick = { nav.navigate("compare") },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("对比", maxLines = 1) }
+                        ) { Text(stringResource(R.string.panel_btn_compare), maxLines = 1) }
                     }
                 }
                 item(key = "openWeb") {
@@ -237,19 +240,19 @@ fun PanelOverviewScreen(nav: NavController) {
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("密钥", maxLines = 1) }
+                        ) { Text(stringResource(R.string.panel_btn_keys), maxLines = 1) }
                         OutlinedButton(
                             onClick = { nav.navigate("panelProviders") },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("供应商", maxLines = 1) }
+                        ) { Text(stringResource(R.string.panel_btn_providers), maxLines = 1) }
                         OutlinedButton(
                             onClick = { nav.navigate("panel") },
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             shape = RoundedCornerShape(12.dp),
-                        ) { Text("全部功能", maxLines = 1) }
+                        ) { Text(stringResource(R.string.panel_btn_all_features), maxLines = 1) }
                     }
                 }
                 item(key = "footerSpace") { Spacer(Modifier.height(12.dp)) }
@@ -262,11 +265,11 @@ fun PanelOverviewScreen(nav: NavController) {
 private fun SummaryCard(s: PanelApi.State, active: List<PanelApi.ActiveClient>?) {
     MagpieCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            SummaryCell("服务模型", s.served.toString(), Modifier.weight(1f))
+            SummaryCell(stringResource(R.string.panel_summary_served), s.served.toString(), Modifier.weight(1f))
             SummaryCell("Agent", s.agents.size.toString(), Modifier.weight(1f))
             // 不用 state.clients.size（118 是「历史认识过的所有 client」，会误导）；
             // 这里给最近真在用的活跃客户端数量。
-            SummaryCell("活跃客户端", active?.size?.toString() ?: "—", Modifier.weight(1f))
+            SummaryCell(stringResource(R.string.panel_summary_active_clients), active?.size?.toString() ?: "—", Modifier.weight(1f))
         }
     }
 }
@@ -278,7 +281,7 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "今日用量",
+                    stringResource(R.string.panel_today_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -287,7 +290,7 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                 } else if (snap.req == 0L) {
                     Text(
-                        "还没有请求",
+                        stringResource(R.string.panel_today_no_req),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -295,15 +298,15 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
             }
             if (snap != null && snap.req > 0L) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    MiniCell("请求", snap.req.toString(), Modifier.weight(1f))
+                    MiniCell(stringResource(R.string.panel_today_req), snap.req.toString(), Modifier.weight(1f))
                     MiniCell(
-                        "失败",
+                        stringResource(R.string.panel_today_fail),
                         snap.fail.toString(),
                         Modifier.weight(1f),
                         danger = snap.fail > 0L,
                     )
-                    MiniCell("入", RequestStats.fmtTok(snap.inTok), Modifier.weight(1f))
-                    MiniCell("出", RequestStats.fmtTok(snap.outTok), Modifier.weight(1f))
+                    MiniCell(stringResource(R.string.panel_today_in), RequestStats.fmtTok(snap.inTok), Modifier.weight(1f))
+                    MiniCell(stringResource(R.string.panel_today_out), RequestStats.fmtTok(snap.outTok), Modifier.weight(1f))
                 }
                 // 模型 TOP3：一眼看出今天的流量构成（拼接字符串只在 snap 变化时重算）
                 val top = snap.topModels
@@ -322,14 +325,14 @@ private fun TodayCard(snap: RequestStats.Snapshot?) {
                     val rate = String.format(java.util.Locale.US, "%.1f", snap.fail * 100.0 / snap.req)
                     snap.lastError?.let { err ->
                         Text(
-                            "最近错误 ${err.model} ${err.status} · 失败率 $rate%",
+                            stringResource(R.string.panel_today_last_error, err.model, err.status, rate),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     } ?: Text(
-                        "失败率 $rate%",
+                        stringResource(R.string.panel_today_fail_rate, rate),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -355,7 +358,7 @@ private fun RecentCard(list: List<PanelApi.RecentReq>?) {
                     horizontalArrangement = Arrangement.Center,
                 ) { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }
                 all.isEmpty() -> Text(
-                    "还没有请求记录",
+                    stringResource(R.string.panel_recent_empty),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -413,7 +416,7 @@ private fun RecentCard(list: List<PanelApi.RecentReq>?) {
                             contentPadding = PaddingValues(horizontal = 4.dp),
                         ) {
                             Text(
-                                if (expanded) "收起" else "展开全部 ${all.size} 条",
+                                if (expanded) stringResource(R.string.panel_recent_collapse) else stringResource(R.string.panel_recent_expand_all, all.size),
                                 style = MaterialTheme.typography.labelSmall,
                             )
                             Icon(
@@ -469,7 +472,7 @@ private fun ActiveClientsCard(list: List<PanelApi.ActiveClient>?) {
                     horizontalArrangement = Arrangement.Center,
                 ) { CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp) }
                 list.isEmpty() -> Text(
-                    "最近还没有客户端请求过",
+                    stringResource(R.string.panel_active_empty),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(vertical = 8.dp),
@@ -489,7 +492,7 @@ private fun ActiveClientsCard(list: List<PanelApi.ActiveClient>?) {
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "${c.count} 次",
+                            stringResource(R.string.panel_active_count, c.count),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -515,12 +518,12 @@ private fun ActiveClientsCard(list: List<PanelApi.ActiveClient>?) {
 private fun agoText(atMs: Long): String {
     if (atMs <= 0L) return "—"
     val diff = System.currentTimeMillis() - atMs
-    if (diff < 60_000L) return "刚刚"
+    if (diff < 60_000L) return AppStrings.g(R.string.panel_ago_just_now)
     val min = diff / 60_000L
-    if (min < 60) return "${min}分前"
+    if (min < 60) return AppStrings.g(R.string.panel_ago_minutes, min)
     val h = min / 60
-    if (h < 24) return "${h}小时前"
-    return "${h / 24}天前"
+    if (h < 24) return AppStrings.g(R.string.panel_ago_hours, h)
+    return AppStrings.g(R.string.panel_ago_days, h / 24)
 }
 
 @Composable
@@ -579,7 +582,7 @@ private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Uni
                             color = MaterialTheme.colorScheme.primaryContainer,
                         ) {
                             Text(
-                                "已接入",
+                                stringResource(R.string.panel_agent_wired),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
@@ -587,15 +590,15 @@ private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Uni
                         }
                     }
                 }
-                val sub = buildString {
-                    if (a.cliMissing) append("CLI 未安装")
-                    else a.source?.takeIf { it.isNotBlank() }?.let { append("未接入 · $it") }
-                    if (a.stale > 0) {
-                        if (isNotEmpty()) append(" · ")
-                        append("残留进程 ${a.stale}")
-                    }
-                    if (isEmpty()) append("模型 ${a.models?.shown ?: 0}")
-                }
+                val cliMissingText = stringResource(R.string.panel_agent_cli_missing)
+                val notWiredText = a.source?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.panel_agent_not_wired, it) }
+                val staleText = if (a.stale > 0) stringResource(R.string.panel_agent_stale, a.stale) else null
+                val modelsText = stringResource(R.string.panel_agent_models, a.models?.shown ?: 0)
+                val parts = mutableListOf<String>()
+                if (a.cliMissing) parts.add(cliMissingText) else notWiredText?.let { parts.add(it) }
+                staleText?.let { parts.add(it) }
+                if (parts.isEmpty()) parts.add(modelsText)
+                val sub = parts.joinToString(" · ")
                 Text(
                     sub,
                     style = MaterialTheme.typography.labelSmall,
@@ -609,23 +612,23 @@ private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Uni
             } else {
                 Box {
                     IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Default.MoreVert, "操作", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.MoreVert, stringResource(R.string.panel_cd_actions), modifier = Modifier.size(18.dp))
                     }
                     DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                         if (a.wired) {
                             DropdownMenuItem(
-                                text = { Text("断开接入") },
+                                text = { Text(stringResource(R.string.panel_agent_disconnect)) },
                                 onClick = { menuOpen = false; onAction("disconnect") },
                             )
                         } else if (!a.cliMissing) {
                             DropdownMenuItem(
-                                text = { Text("接入 magpie") },
+                                text = { Text(stringResource(R.string.panel_agent_connect)) },
                                 onClick = { menuOpen = false; onAction("connect") },
                             )
                         }
                         a.command?.takeIf { it.isNotBlank() }?.let { cmd ->
                             DropdownMenuItem(
-                                text = { Text("复制启动命令") },
+                                text = { Text(stringResource(R.string.panel_agent_copy_cmd)) },
                                 onClick = {
                                     menuOpen = false
                                     clipboard.setText(AnnotatedString(cmd))
@@ -634,7 +637,7 @@ private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Uni
                         }
                         if (a.stale > 0) {
                             DropdownMenuItem(
-                                text = { Text("重写配置（reapply）") },
+                                text = { Text(stringResource(R.string.panel_agent_reapply)) },
                                 onClick = { menuOpen = false; onAction("reapply") },
                             )
                         }
@@ -643,7 +646,7 @@ private fun AgentRow(a: PanelApi.Agent, busy: Boolean, onAction: (String) -> Uni
             }
             Spacer(Modifier.width(4.dp))
             Text(
-                "${a.models?.shown ?: 0} 模型",
+                stringResource(R.string.panel_agent_model_count, a.models?.shown ?: 0),
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 12.sp,
@@ -666,7 +669,7 @@ private fun ErrorCard(msg: String, onRetry: () -> Unit, onOpenWeb: () -> Unit) {
             modifier = Modifier.size(30.dp),
         )
         Spacer(Modifier.height(10.dp))
-        Text("面板状态读取失败", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.panel_error_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         Text(
             msg,
@@ -676,8 +679,8 @@ private fun ErrorCard(msg: String, onRetry: () -> Unit, onOpenWeb: () -> Unit) {
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onOpenWeb) { Text("用 WebView 面板") }
-            Button(onClick = onRetry) { Text("重试") }
+            OutlinedButton(onClick = onOpenWeb) { Text(stringResource(R.string.panel_error_open_web)) }
+            Button(onClick = onRetry) { Text(stringResource(R.string.panel_retry)) }
         }
     }
 }
