@@ -1,11 +1,11 @@
 {
-  "versionCode": 39,
-  "versionName": "0.1.6377",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6377/magpie-app-0.1.6377.apk",
-  "sha256": "1f3d34267690473f37ef519324e566ed38649f6c27f3ce1206c1ae8f0916bf09",
-  "size": 91185084,
-  "changelog": "内置网关升级到 magpie 0.1.6377（上游最新）。同时修复后台保活：1×1 透明悬浮窗改回常驻，避免屏幕亮着时 App 退到后台被系统冻结。",
-  "publishedAt": "2026-12-13T17:40:00Z",
+  "versionCode": 41,
+  "versionName": "0.1.6645",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v0.1.6645/magpie-app-0.1.6645.apk",
+  "sha256": "bbcaa30b581126d1301160ec550832446dd3a5c6deabaeefc6cda015ceb70d7e",
+  "size": 90927292,
+  "changelog": "内置网关升级到 magpie 0.1.6645（上游最新）。修复后台保活：1×1 透明悬浮窗常驻，避免后台被冻结。",
+  "publishedAt": "2026-12-17T03:05:00Z",
   "minSdk": 24,
   "force": false
 }
