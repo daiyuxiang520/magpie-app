@@ -79,11 +79,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        maybeAskNotif()
         consumePage(intent) // 冷启动：通知点进来直接落到目标页
         // 冷启动才处理深链；savedInstanceState != null 说明是重建，别再重复导航一次。
         if (savedInstanceState == null) consumeDeepLink(intent)
         setContent { AppRoot(navAsk) }
+        // 权限弹窗等首帧之后再弹，别挡冷启动
+        window.decorView.post { maybeAskNotif() }
     }
 
     /**
