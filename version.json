@@ -1,11 +1,11 @@
 {
-  "versionCode": 101,
-  "versionName": "1.0.1",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v1.0.1/magpie-app-1.0.1.apk",
-  "sha256": "d7a51ee716e88aa81c298aaa649724e752a2021e43ab9fde528485fd3a387553",
-  "size": 81484683,
-  "changelog": "界面默认使用 Google 原生 Material You 动态取色（Android 12+ 壁纸取色）；基于 v1.0.0 大版本更新；内置网关 0.1.6730。",
-  "publishedAt": "2026-12-19T04:40:00Z",
+  "versionCode": 102,
+  "versionName": "1.0.2",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v1.0.2/magpie-app-1.0.2.apk",
+  "sha256": "214f3c74d6d1b4110c6a787e67f2821c69c68e5582055d5b15a22afaaac14a9f",
+  "size": 81486111,
+  "changelog": "修复后台保活：恢复常驻 1×1 透明悬浮窗（v1.0.0 误删导致后台几分钟后断联）；Material You 动态取色默认开启；网关 0.1.6730。",
+  "publishedAt": "2026-12-19T05:30:00Z",
   "minSdk": 24,
   "force": false
 }
