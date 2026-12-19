@@ -27,8 +27,8 @@ android {
         targetSdk = 35
         // App 自有版本语义：与内置网关二进制版本解耦，便于独立发版/商店上报。
         // 网关版本单独通过 BuildConfig.GATEWAY_VERSION 暴露，供「关于」页显示。
-        versionName = "1.0.2"
-        versionCode = 102
+        versionName = "1.0.5"
+        versionCode = 105
         ndk { abiFilters += "arm64-v8a" }
         // 内置网关（libmagpie.so）的版本号：构建期从二进制里正则抠出，只读展示用，不影响 App 版本。
         buildConfigField("String", "GATEWAY_VERSION", "\"" + findGatewayVersion() + "\"")

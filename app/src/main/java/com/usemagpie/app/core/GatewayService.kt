@@ -423,6 +423,8 @@ class GatewayService : Service() {
     // ------------------------------------------------------------------
 
     private fun requestRefresh() {
+        // 徽标状态跟着 phase 走（运行中/启动中/异常），与通知文案保持一致。
+        (overlay as? OverlayBadge)?.setState(currentBadgeState())
         if (userStopped) return
         if (!refreshing.compareAndSet(false, true)) return // 上一轮还没回，跳过本轮
         ioScope.launch {
@@ -535,6 +537,8 @@ class GatewayService : Service() {
             }
             phase = next
             phaseReason = reason
+            // 徽标颜色跟着最新 phase 走（requestRefresh 里那次读的是旧 phase）
+            (overlay as? OverlayBadge)?.setState(currentBadgeState())
             val c = content(st)
             maybeNotify(sigOf(c), buildNotification(c))
         } finally {
@@ -735,41 +739,127 @@ class GatewayService : Service() {
      * 「屏幕亮着但 App 在后台」同样会被判 cached 并冻结，只有可见 window 能挡住。
      * 需要 SYSTEM_ALERT_WINDOW 授权（设置页可一键跳转）。
      */
+    /** 悬浮图标尺寸（dp）。 */
+    private val overlaySizeDp = 48
+
+    /**
+     * 悬浮图标：可见的 48dp 圆形徽标（呼吸光晕 + 状态色），可拖动、单击打开 App。
+     *
+     * 与旧版 1×1 全透明窗口的区别：
+     *  - 可见窗口同样是「perceptible」，防冻结效果不降低，而且用户能直接看到网关状态；
+     *  - 去掉了 FLAG_NOT_TOUCHABLE，才能拖动/点击（代价是该区域会拦截触摸，尺寸控制在 48dp）；
+     *  - 位置记在 prefs，重启后回原位。
+     *
+     * 需要 SYSTEM_ALERT_WINDOW 授权（设置页可一键跳转）。
+     */
     private fun installOverlay() {
-        if (overlay != null) return
+        if (overlay != null) {
+            (overlay as? OverlayBadge)?.setState(currentBadgeState())
+            return
+        }
         try {
             if (!SysSettings.canDrawOverlays(this)) return
             val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else
                 @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+
+            val sizePx = (overlaySizeDp * resources.displayMetrics.density).toInt()
             val lp = WindowManager.LayoutParams(
-                1, 1, type,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                sizePx, sizePx, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
-                x = 0; y = 0
+                val prefs = getSharedPreferences(OVERLAY_PREF, MODE_PRIVATE)
+                x = prefs.getInt(KEY_OVERLAY_X, resources.displayMetrics.widthPixels - sizePx - dpPx(8))
+                y = prefs.getInt(KEY_OVERLAY_Y, dpPx(120))
             }
-            val v = View(this).apply { alpha = 0f }
+
+            val badge = OverlayBadge(this).apply {
+                setState(currentBadgeState())
+                setOnClickListener {
+                    startActivity(Intent(this@GatewayService, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                setOnTouchListener(DragTouch(lp, sizePx))
+            }
+
             val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
-            wm.addView(v, lp)
-            overlay = v
-            LogBus.emit("[app] 常驻悬浮窗已挂载（防冻结）")
+            wm.addView(badge, lp)
+            overlay = badge
+            LogBus.emit("[app] 悬浮图标已挂载（${overlaySizeDp}dp，可拖动）")
         } catch (e: Exception) {
-            LogBus.emit("[app] 悬浮窗挂载失败: ${e.message}")
+            LogBus.emit("[app] 悬浮图标挂载失败: ${e.message}")
         }
     }
+
+    private fun dpPx(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun removeOverlay() {
         try {
             val v = overlay ?: return
             (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.removeView(v)
             overlay = null
-            LogBus.emit("[app] 常驻悬浮窗已移除")
+            LogBus.emit("[app] 悬浮图标已移除")
         } catch (_: Exception) { }
+    }
+
+    /** 把服务内部 Phase 映射成徽标状态。 */
+    private fun currentBadgeState(): OverlayBadge.State = when (phase) {
+        Phase.RUNNING -> OverlayBadge.State.RUNNING
+        Phase.ERROR -> OverlayBadge.State.ERROR
+        else -> OverlayBadge.State.STARTING
+    }
+
+    /**
+     * 拖动 + 点击：按下记录起点，移动超过 touchSlop 才认作拖动（否则交给 onClick）。
+     * 松手把最终坐标写进 prefs。
+     */
+    private inner class DragTouch(
+        private val lp: WindowManager.LayoutParams,
+        private val sizePx: Int,
+    ) : View.OnTouchListener {
+        private var downX = 0f
+        private var downY = 0f
+        private var startX = 0
+        private var startY = 0
+        private var dragging = false
+        private val slop = dpPx(6).toFloat()
+
+        override fun onTouch(v: View, e: android.view.MotionEvent): Boolean {
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY
+                    startX = lp.x; startY = lp.y
+                    dragging = false
+                    return false // 交回 View 处理点击
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX
+                    val dy = e.rawY - downY
+                    if (!dragging && (kotlin.math.abs(dx) > slop || kotlin.math.abs(dy) > slop)) dragging = true
+                    if (dragging) {
+                        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return true
+                        val metrics = resources.displayMetrics
+                        lp.x = (startX + dx).toInt().coerceIn(0, (metrics.widthPixels - sizePx).coerceAtLeast(0))
+                        lp.y = (startY + dy).toInt().coerceIn(0, (metrics.heightPixels - sizePx).coerceAtLeast(0))
+                        runCatching { wm.updateViewLayout(v, lp) }
+                        return true
+                    }
+                    return false
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    if (dragging) {
+                        getSharedPreferences(OVERLAY_PREF, MODE_PRIVATE).edit()
+                            .putInt(KEY_OVERLAY_X, lp.x).putInt(KEY_OVERLAY_Y, lp.y).apply()
+                        return true
+                    }
+                    return false
+                }
+            }
+            return false
+        }
     }
 
     private fun createChannel() {
@@ -841,6 +931,9 @@ class GatewayService : Service() {
     }
 
     companion object {
+        private const val OVERLAY_PREF = "magpie_overlay"
+        private const val KEY_OVERLAY_X = "x"
+        private const val KEY_OVERLAY_Y = "y"
         const val CHANNEL_ID = "magpie_gateway"
         const val NOTIF_ID = 1001
         /** 旧版「日志快照」通知 id：不再发布，仅在 cancelNotifications 里清理残留。 */
