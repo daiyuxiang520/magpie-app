@@ -1,7 +1,7 @@
 {
   "versionCode": 105,
   "versionName": "1.0.5",
-  "apkUrl": "https://daiyuxiang520.github.io/magpie-app/apk/magpie-app-1.0.5.apk",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v1.0.5/magpie-app-1.0.5.apk",
   "sha256": "f59a7aedacd146753003340acc9e37522d26d5a8dfe91355233ec8ac28e21156",
   "size": 81488175,
   "changelog": "悬浮窗改为可拖动可点击的状态图标：48dp 呼吸光晕 + 状态色（绿/琥珀/红），长按拖动、单击打开 App。",
