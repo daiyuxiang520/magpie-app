@@ -38,7 +38,7 @@
     <!-- 外观 -->
     <string name="settings_section_appearance">外观</string>
     <string name="settings_dynamic_color">跟随系统动态取色</string>
-    <string name="settings_dynamic_color_hint">Android 12+ 用壁纸取色；关闭时固定 magpie 金色</string>
+    <string name="settings_dynamic_color_hint">Android 12+ 用壁纸取色（Material You）；关闭时用 magpie 主题色</string>
 
     <!-- 访问密钥 -->
     <string name="settings_section_web_key">访问密钥</string>

@@ -38,7 +38,7 @@
     <!-- Appearance -->
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_dynamic_color">Follow system dynamic color</string>
-    <string name="settings_dynamic_color_hint">Android 12+ uses wallpaper colors; when off, fixed magpie gold</string>
+    <string name="settings_dynamic_color_hint">Android 12+ uses wallpaper colors (Material You); when off, magpie theme colors</string>
 
     <!-- Access key -->
     <string name="settings_section_web_key">Access key</string>

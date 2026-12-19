@@ -18,7 +18,7 @@ object UiPrefs {
     private const val PREF = "magpie_ui"
     private const val KEY_DYNAMIC = "dynamic_color"
 
-    private val _dynamic = MutableStateFlow(false)
+    private val _dynamic = MutableStateFlow(true)
     val dynamic: StateFlow<Boolean> = _dynamic.asStateFlow()
 
     @Volatile private var loaded = false
@@ -28,7 +28,7 @@ object UiPrefs {
         synchronized(this) {
             if (loaded) return
             val sp = ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            _dynamic.value = sp.getBoolean(KEY_DYNAMIC, false)
+            _dynamic.value = sp.getBoolean(KEY_DYNAMIC, true)
             loaded = true
         }
     }
