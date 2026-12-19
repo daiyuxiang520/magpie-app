@@ -8,12 +8,17 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.provider.Settings as SysSettings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.usemagpie.app.MainActivity
@@ -68,6 +73,9 @@ class GatewayService : Service() {
     private val starting = AtomicBoolean(false)
 
     private var userStopped = false
+
+    /** 1x1 透明悬浮窗：常驻使进程保持 perceptible，避免后台被冻结（v1.0.0 曾删除，已恢复）。 */
+    private var overlay: View? = null
     /** 服务已销毁：销毁后任何延迟回调都不能再拉起网关（否则会留下无前台通知的孤儿进程）。 */
     @Volatile private var destroyed = false
     private var wake: PowerManager.WakeLock? = null
@@ -149,6 +157,9 @@ class GatewayService : Service() {
     private val watchdog = object : Runnable {
         override fun run() {
             if (userStopped || destroyed) return
+            // 常驻透明悬浮窗：让进程被系统判为「可见」，不会被后台冻结。
+            // （v1.0.0 曾删掉它 → 切到其他 App 几分钟后网关断联，用户复现；故恢复常驻。）
+            installOverlay()
             // 周期自愈：ColorOS 会时不时把 cached_apps_freezer 改回 device_default；
             // 已授权 WRITE_SECURE_SETTINGS 时自动关掉，否则静默跳过。
             KeepAlive.autoFreezerOff(this@GatewayService)
@@ -306,6 +317,7 @@ class GatewayService : Service() {
                 handler.removeCallbacks(flushRunnable)
                 flushScheduled = false
                 pendingNote = null
+                removeOverlay()
                 releaseWake()
                 gm.stop()
                 AlarmScheduler.cancel(this)
@@ -340,6 +352,7 @@ class GatewayService : Service() {
         userStopped = false
         // 走到这里说明是「有人主动要网关运行」（用户点启动/打开 App/兜底拉起）：清掉停止标记。
         KeepAlive.setUserStopped(this, false)
+        installOverlay()
         syncWake(active = true)
         // gm.start() 会 fork ~100MB native 进程，同步跑在 onStartCommand（主线程）上会拖慢冷启动、
         // 极端情况触发 ANR。丢 IO 线程，用 starting 去重。
@@ -390,6 +403,7 @@ class GatewayService : Service() {
         ioScope.cancel()
         // 服务销毁后不再持有回调，避免单例 GatewayManager 反向持有已死的 Service 实例
         if (gm.onProcessExit === onGatewayExit) gm.onProcessExit = null
+        removeOverlay()
         releaseWake()
         if (!userStopped) {
             // 被系统回收：不主动 stop 子进程前先记录，交给外部兜底重启
@@ -712,8 +726,51 @@ class GatewayService : Service() {
     }
 
     // ------------------------------------------------------------------
-    // 渠道 / WakeLock（悬浮窗保活已彻底移除，不再用悬浮窗维持后台）
+    // 渠道 / WakeLock / 常驻悬浮窗
     // ------------------------------------------------------------------
+
+    /**
+     * 常驻透明悬浮窗（1x1、alpha=0、不接收触摸）。
+     * 作用：让进程被系统判定为「可见/perceptible」，避免被后台冻结——之前实测
+     * 「屏幕亮着但 App 在后台」同样会被判 cached 并冻结，只有可见 window 能挡住。
+     * 需要 SYSTEM_ALERT_WINDOW 授权（设置页可一键跳转）。
+     */
+    private fun installOverlay() {
+        if (overlay != null) return
+        try {
+            if (!SysSettings.canDrawOverlays(this)) return
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else
+                @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
+            val lp = WindowManager.LayoutParams(
+                1, 1, type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.TOP or Gravity.START
+                x = 0; y = 0
+            }
+            val v = View(this).apply { alpha = 0f }
+            val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return
+            wm.addView(v, lp)
+            overlay = v
+            LogBus.emit("[app] 常驻悬浮窗已挂载（防冻结）")
+        } catch (e: Exception) {
+            LogBus.emit("[app] 悬浮窗挂载失败: ${e.message}")
+        }
+    }
+
+    private fun removeOverlay() {
+        try {
+            val v = overlay ?: return
+            (getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.removeView(v)
+            overlay = null
+            LogBus.emit("[app] 常驻悬浮窗已移除")
+        } catch (_: Exception) { }
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
