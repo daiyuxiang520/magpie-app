@@ -1,11 +1,11 @@
 {
-  "versionCode": 102,
-  "versionName": "1.0.2",
-  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v1.0.2/magpie-app-1.0.2.apk",
-  "sha256": "214f3c74d6d1b4110c6a787e67f2821c69c68e5582055d5b15a22afaaac14a9f",
-  "size": 81486111,
-  "changelog": "修复后台保活：恢复常驻 1×1 透明悬浮窗（v1.0.0 误删导致后台几分钟后断联）；Material You 动态取色默认开启；网关 0.1.6730。",
-  "publishedAt": "2026-12-19T05:30:00Z",
+  "versionCode": 105,
+  "versionName": "1.0.5",
+  "apkUrl": "https://github.com/daiyuxiang520/magpie-app/releases/download/v1.0.5/magpie-app-1.0.5.apk",
+  "sha256": "f59a7aedacd146753003340acc9e37522d26d5a8dfe91355233ec8ac28e21156",
+  "size": 81488175,
+  "changelog": "悬浮窗改为可拖动可点击的状态图标：48dp 呼吸光晕 + 状态色（绿/琥珀/红），长按拖动、单击打开 App。",
+  "publishedAt": "2026-12-19T07:35:00Z",
   "minSdk": 24,
   "force": false
 }
