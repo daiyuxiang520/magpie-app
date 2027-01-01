@@ -740,7 +740,7 @@ class GatewayService : Service() {
      * 需要 SYSTEM_ALERT_WINDOW 授权（设置页可一键跳转）。
      */
     /** 悬浮图标尺寸（dp）。 */
-    private val overlaySizeDp = 48
+    private val overlaySizeDp = 36
 
     /**
      * 悬浮图标：可见的 48dp 圆形徽标（呼吸光晕 + 状态色），可拖动、单击打开 App。
