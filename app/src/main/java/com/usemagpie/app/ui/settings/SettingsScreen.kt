@@ -26,6 +26,7 @@ import com.usemagpie.app.BuildConfig
 import com.usemagpie.app.R
 import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.GatewayService
+import com.usemagpie.app.core.Settings
 import com.usemagpie.app.ui.theme.UiPrefs
 import kotlinx.coroutines.launch
 
@@ -77,6 +78,32 @@ fun SettingsScreen(nav: NavController, vm: SettingsViewModel = viewModel()) {
             item(key = "search") { SearchField(query) { query = it } }
             if (visibleKeys != null && visibleKeys.isEmpty()) {
                 item(key = "searchEmpty") { NoMatchHint(q) }
+            }
+
+            // ── 恢复默认：常用开关/限额一键还原，省得逐项往回改 ──
+            if (shown("restoreDefaults")) item(key = "restoreDefaults") {
+                SectionCard(icon = Icons.Default.Refresh, title = "恢复默认设置") {
+                    Text(
+                        "把「开机自启 / 局域网 / 每日限额 / 额度预警」恢复默认（其它设置不变）",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            vm.setAutoStart(true)
+                            vm.setAllowLan(false)
+                            vm.setDailyReqLimit(0)
+                            vm.setDailyFailLimit(0)
+                            Settings.get(ctx).setQuotaAlertOn(true)
+                            Settings.get(ctx).setQuotaAlertPct(10)
+                            dailyReqLimit = "0"
+                            dailyFailLimit = "0"
+                            scope.launch { snackbar.showSnackbar("已恢复默认设置") }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("恢复默认") }
+                }
             }
 
             // ── 端口 ──
@@ -283,6 +310,7 @@ private val SETTINGS_GROUPS = listOf(
     SettingsGroup("keepAlive", "后台保活", "自启动白名单", "保活 后台 自启动 白名单 应用详情 守护"),
     SettingsGroup("keepHealth", "保活体检", "悬浮图层 / 电池 / 闹钟 / 通知", "体检 权限 悬浮 图层 电池 优化 精确 闹钟 通知"),
     SettingsGroup("quotaAlert", "额度预警", "账号剩余额度 / 通知阈值", "额度 余额 预警 通知 阈值 剩余 quota 账号"),
+    SettingsGroup("restoreDefaults", "恢复默认", "一键还原常用设置", "恢复 默认 重置 reset 还原"),
     SettingsGroup("diagnostics", "诊断", "崩溃记录 / 导出", "诊断 崩溃 闪退 crash 记录 导出"),
 )
 

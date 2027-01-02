@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.SettingsEthernet
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PauseCircle
@@ -375,7 +374,9 @@ internal fun HomeNavCard(nav: NavController, ui: HomeUi) {
             SectionLabel(stringResource(R.string.home_section_data))
             NavRow(stringResource(R.string.home_nav_accounts), stringResource(R.string.home_nav_accounts_sub), Icons.Default.Key) { nav.navigate("panelAccounts") }
             NavRow(stringResource(R.string.home_nav_forecast), stringResource(R.string.home_nav_forecast_sub), Icons.Default.Insights) { nav.navigate("panelForecast") }
-            NavRow(stringResource(R.string.home_nav_compare), stringResource(R.string.home_nav_compare_sub), Icons.Default.SettingsEthernet) { nav.navigate("compare") }
+            // 「模型对比」在用量页顶部按钮 + 面板概览页已有两处入口，首页这行是重复入口 → 去掉
+            // 「用量」从工具区上移到数据区（和「用量预测」成对，最常看）
+            NavRow(stringResource(R.string.home_nav_usage), stringResource(R.string.home_nav_usage_sub), Icons.Default.BarChart) { nav.navigate("usage") }
 
             HorizontalDivider(
                 Modifier.padding(start = 56.dp, top = 2.dp, bottom = 2.dp),
@@ -392,7 +393,6 @@ internal fun HomeNavCard(nav: NavController, ui: HomeUi) {
             ) { nav.navigate("providers") }
             NavRow(stringResource(R.string.home_nav_plugins), stringResource(R.string.home_nav_plugins_sub), Icons.Default.Build) { nav.navigate("plugins") }
             NavRow(stringResource(R.string.home_nav_route_policy), stringResource(R.string.home_nav_route_policy_sub), Icons.AutoMirrored.Filled.List) { nav.navigate("routePolicy") }
-            NavRow(stringResource(R.string.home_nav_usage), stringResource(R.string.home_nav_usage_sub), Icons.Default.BarChart) { nav.navigate("usage") }
             NavRow(stringResource(R.string.home_nav_log), stringResource(R.string.home_nav_log_sub), Icons.AutoMirrored.Filled.Article) { nav.navigate("log") }
         }
     }

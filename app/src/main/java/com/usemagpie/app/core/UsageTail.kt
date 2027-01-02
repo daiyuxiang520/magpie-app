@@ -71,13 +71,15 @@ internal class UsageTail(
         var pos = offset
         var read = 0L
         val chunk = maxChunk.coerceIn(4 * 1024L, 8L * 1024 * 1024).toInt()
-        val buf = ByteArray(chunk)
+        // 按本次实际可读的字节数申请缓冲：有新增时原实现一律 new ByteArray(chunk)（UsageIndex 的 chunk=4MB），
+        // 哪怕只新增几十字节也先分配 4MB。改为 min(可读字节, chunk)，小增量不再白占 4MB。
+        val buf = ByteArray(minOf(len - pos, chunk.toLong()).toInt())
         try {
             RandomAccessFile(file, "r").use { raf ->
+                raf.seek(pos)          // 只 seek 一次，之后顺序 read 指针自然前移
                 while (pos < len) {
                     val want = minOf(len - pos, chunk.toLong()).toInt()
                     if (want <= 0) break
-                    raf.seek(pos)
                     val n = raf.read(buf, 0, want)
                     if (n <= 0) break
                     feed(buf, n, onLine)
@@ -112,22 +114,34 @@ internal class UsageTail(
 
     /** 把一批字节切成行喂给回调，不完整的尾巴留到下一轮。 */
     private fun feed(data: ByteArray, size: Int, onLine: (String) -> Unit) {
-        val all = if (pending.isEmpty()) data.copyOf(size) else pending + data.copyOf(size)
-        var start = 0
-        var i = 0
-        while (i < all.size) {
-            if (all[i] == NEWLINE) {
+        if (pending.isEmpty()) {
+            // 无半行残留：直接在读缓冲上切行，省掉 data.copyOf(size)（每块 4MB 的整块拷贝）
+            val start = scanLines(data, 0, size, onLine)
+            pending = if (start < size) data.copyOfRange(start, size) else ByteArray(0)
+        } else {
+            val all = pending + data.copyOf(size)
+            val start = scanLines(all, 0, all.size, onLine)
+            pending = if (start < all.size) all.copyOfRange(start, all.size) else ByteArray(0)
+        }
+        // 单行异常超长（日志被截断破坏）：直接丢弃，避免 pending 无限增长
+        if (pending.size > MAX_PENDING_BYTES) pending = ByteArray(0)
+    }
+
+    /** 在 [buf] 的 [off]..[end) 上扫换行、回调完整行，返回最后一段未换行数据的起点。 */
+    private fun scanLines(buf: ByteArray, off: Int, end: Int, onLine: (String) -> Unit): Int {
+        var start = off
+        var i = off
+        while (i < end) {
+            if (buf[i] == NEWLINE) {
                 if (i > start) {
-                    val line = String(all, start, i - start, Charsets.UTF_8).trimEnd('\r')
+                    val line = String(buf, start, i - start, Charsets.UTF_8).trimEnd('\r')
                     if (line.isNotBlank()) onLine(line)
                 }
                 start = i + 1
             }
             i++
         }
-        pending = if (start < all.size) all.copyOfRange(start, all.size) else ByteArray(0)
-        // 单行异常超长（日志被截断破坏）：直接丢弃，避免 pending 无限增长
-        if (pending.size > MAX_PENDING_BYTES) pending = ByteArray(0)
+        return start
     }
 
     private companion object {

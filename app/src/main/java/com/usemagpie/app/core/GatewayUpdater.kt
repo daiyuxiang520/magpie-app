@@ -3,10 +3,8 @@ package com.usemagpie.app.core
 import android.content.Context
 import org.json.JSONObject
 import java.io.File
-import java.io.FileInputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.MessageDigest
 
 /**
  * 只更新 magpie 网关二进制，不重装 App。
@@ -53,17 +51,12 @@ object GatewayUpdater {
         File(binDir(ctx), "version.txt").takeIf { it.exists() }?.readText()?.trim().orEmpty()
     } catch (_: Exception) { "" }
 
-    private fun manifestUrls(ctx: Context): List<String> {
-        val feeds = listOf(
-            Settings.get(ctx).state.value.feedUrl,
-            UpdateChecker.FALLBACK_FEED,
-        ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    private fun manifestUrls(ctx: Context): List<String> =
         // feed 形如 .../magpie-app/version.json → 同级 gw/gw.json
-        return feeds.mapNotNull { f ->
-            val base = f.substringBeforeLast('/', "")
-            if (base.isBlank()) null else "$base/gw/gw.json"
-        }.distinct()
-    }
+        GatewayCommon.manifestUrls(
+            listOf(Settings.get(ctx).state.value.feedUrl),
+            UpdateChecker.FALLBACK_FEED,
+        )
 
     fun check(ctx: Context, timeoutMs: Int = 12000): CheckResult {
         val cur = stagedVersion(ctx).ifBlank { currentVersion(ctx) }
@@ -124,16 +117,7 @@ object GatewayUpdater {
         val tmp = File(binDir(ctx), "magpie.part")
         // GitHub release 资源（objects.githubusercontent.com）在国内/流量下经常卡住，
         // 依次尝试原地址与几个公共加速镜像；每个候选都有连接/读取超时，卡住会自动换下一个。
-        val candidates = buildList {
-            add(rel.url)
-            if (rel.url.startsWith("https://github.com/")) {
-                // 实测：gh-proxy.com 可用（其余多数被墙/超时），放前面少等。
-                add("https://gh-proxy.com/" + rel.url)
-                add("https://gh-proxy.net/" + rel.url)
-                add("https://ghproxy.net/" + rel.url)
-                add("https://ghfast.top/" + rel.url)
-            }
-        }.filter { it.startsWith("http") }.distinct()
+        val candidates = GatewayCommon.downloadCandidates(rel.url)
 
         var lastErr = "下载失败"
         for (u in candidates) {
@@ -164,7 +148,7 @@ object GatewayUpdater {
                 if (total > 0 && done != total) { lastErr = "大小不符：$done / $total"; continue }
                 if (done < 1024 * 1024) { lastErr = "文件过小（$done 字节）"; continue }
                 if (rel.sha256.isNotBlank()) {
-                    val got = sha256(tmp)
+                    val got = GatewayCommon.sha256(tmp)
                     if (!got.equals(rel.sha256, ignoreCase = true)) { lastErr = "sha256 不匹配"; continue }
                 }
                 val target = binFile(ctx)
@@ -179,18 +163,6 @@ object GatewayUpdater {
         }
         runCatching { tmp.delete() }
         return lastErr
-    }
-
-    private fun sha256(f: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        FileInputStream(f).use { ins ->
-            val buf = ByteArray(256 * 1024)
-            while (true) {
-                val n = ins.read(buf); if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** 放弃已下载的二进制，回到 APK 内置版本。 */

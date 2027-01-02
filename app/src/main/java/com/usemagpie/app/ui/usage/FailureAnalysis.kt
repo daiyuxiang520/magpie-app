@@ -29,7 +29,8 @@ fun analyzeFailures(rows: List<FailRow>): List<FailCause> {
     if (rows.isEmpty()) return emptyList()
     val counts = rows.groupingBy { failureBucket(it.status) }.eachCount()
     return counts.entries
-        .sortedByDescending { it.value }
+        // 次数相同的桶按 status 升序固定，保证失败分析卡片的排列稳定、可复现
+        .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
         .map { (bucket, n) ->
             val title: Int
             val hint: Int

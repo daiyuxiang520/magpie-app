@@ -63,6 +63,11 @@ object CompareStats {
      */
     const val MS_SAMPLE_CAP = 20_000
 
+    // 小缓存（有界，最多 4 条）：同一天内来回切「近 7 天 / 近 30 天」不必每次重扫整份 usage.jsonl。
+    // key 内含 路径+长度+mtime+days+today，文件或日期一变自然失效。
+    private val cacheLock = Any()
+    private val computeCache = LinkedHashMap<String, List<ModelGroup>>()
+
     /** 单个 model×provider 的聚合累加器：计数 + 延迟样本。 */
     private class GroupAgg {
         var req = 0L
@@ -131,6 +136,9 @@ object CompareStats {
         val file = GatewayManager.get(ctx).usageFile()
         if (!file.exists()) return emptyList()
 
+        val sig = "${file.absolutePath}|${file.length()}|${file.lastModified()}|$days|$today"
+        synchronized(cacheLock) { computeCache[sig]?.let { return it } }
+
         // model -> (provider -> 聚合)
         val byModel = LinkedHashMap<String, LinkedHashMap<String, GroupAgg>>(64)
 
@@ -171,11 +179,16 @@ object CompareStats {
             if (rows.isNotEmpty()) groups.add(ModelGroup(model, rows))
         }
 
-        return groups.sortedWith(
+        val result = groups.sortedWith(
             compareBy<ModelGroup> { if (it.rows.size >= 2) 0 else 1 }
                 .thenByDescending { g -> g.rows.sumOf { it.req } }
                 .thenBy { it.model }
         )
+        synchronized(cacheLock) {
+            if (computeCache.size >= 4) computeCache.clear()
+            computeCache[sig] = result
+        }
+        return result
     }
 
     /** [compute] 的挂起版本：切到 IO 线程，避免主线程读文件。 */

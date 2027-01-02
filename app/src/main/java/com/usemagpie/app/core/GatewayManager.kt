@@ -43,9 +43,6 @@ class GatewayManager private constructor(private val app: Context) {
     /** 当前进程启动时使用的面板 key；与设置里的 key 不一致说明需要重启。 */
     @Volatile private var launchedWebKey: String = ""
 
-    /** 网关 stdout 里打印的面板链接 `?k=<key>`（用于自动对齐实际 key）。 */
-    private val webKeyInLine = Regex("[?&]k=([A-Za-z0-9._~-]{16,})")
-
     /**
      * 托管进程「异常退出」回调：只有退出的是当前托管的那个进程时才回调（主动 stop/restart
      * 会先把 [process] 置空，不会触发）。在 IO 线程调用，实现方需自行切线程。
@@ -151,7 +148,7 @@ class GatewayManager private constructor(private val app: Context) {
         val bunRuntime = File(nativeDir, "libmagpiebun.so")
         if (!bunRuntime.exists()) ensurePluginsDisabled()
 
-        val bindHost = if (s.allowLan) "0.0.0.0" else "127.0.0.1"
+        val bindHost = GatewayCommon.bindHost(s.allowLan)
         val args = listOf(
             "web",
             "--addr", "$bindHost:${s.panelPort}",
@@ -162,48 +159,11 @@ class GatewayManager private constructor(private val app: Context) {
         // 已实测：/data/data/<pkg>/files 下只要文件带 x 位就能直接 exec
         // （ELF 的 PT_INTERP 会让内核自动走 linker64）。
         // 不能用 "linker64 <bin> args"，那会让 magpie 把 bin 路径当成 agent 名。
-        if (useStaged) {
-            runCatching { bin.setExecutable(true, false) }
-        }
-        val pb: ProcessBuilder = if (bin.canExecute()) {
-            ProcessBuilder(listOf(bin.absolutePath) + args)
-        } else {
-            ProcessBuilder(listOf("/system/bin/linker64", bin.absolutePath) + args)
-        }
-        pb.directory(workDir)
-        pb.redirectErrorStream(true)
-        val env = pb.environment()
-        env["HOME"] = workDir.absolutePath
-        env["TMPDIR"] = app.cacheDir.absolutePath
-        env["TZ"] = TimeZone.getDefault().id
-        env["MAGPIE_WEB_KEY"] = s.webKey
-        launchedWebKey = s.webKey
-        // magpie 只认 caller-keys.json 里由面板创建的密钥；
-        // 这里仅在用户显式填过 key 时透传，绝不自行生成。
-        if (s.gatewayKey.isNotBlank()) env["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
-        env["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
-        // Android 10+ 禁止执行 app 数据目录里的文件（noexec），
-        // 而 nativeLibraryDir 是可执行的。magnet 自己下载的 bun 会被系统拒绝，
-        // 所以把 bun 作为 libmagpiebun.so 一起打包，并指给 MAGPIE_BUN。
-        val bun = File(nativeDir, "libmagpiebun.so")
-        if (bun.exists()) {
-            env["MAGPIE_BUN"] = bun.absolutePath
-            LogBus.emit("[app] 插件运行时 bun = ${bun.absolutePath}")
-        }
-        env["DISABLE_AUTOUPDATER"] = "1"
+        val pb = buildProcess(bin, args, s, bindHost, useStaged, logBun = true)
 
         return try {
             val p = pb.start()
-            process = p
-            startAt = System.currentTimeMillis()
-            _status.value = GatewayStatus(
-                running = true, pid = pidOf(p),
-                panelPort = s.panelPort, gatewayPort = s.gatewayPort, uptimeMs = 0,
-            )
-            LogBus.emit("[app] 网关已启动 pid=${pidOf(p)} 面板=${bindHost}:${s.panelPort} 网关=${bindHost}:${s.gatewayPort}")
-            readerJob?.cancel()
-            readerJob = scope.launch { pumpOutput(p) }
-            scope.launch { watchExit(p) }
+            onProcessStarted(p, s, bindHost, logBanner = true)
             if (useStaged) {
                 // 新二进制若 6 秒内端口没起来，判定不可用并回退到内置版本
                 scope.launch {
@@ -233,29 +193,15 @@ class GatewayManager private constructor(private val app: Context) {
                 process = null
                 try {
                     val bin2 = File(nativeDir, "libmagpie.so")
-                    val pb2 = ProcessBuilder(listOf(bin2.absolutePath) + args)
-                    pb2.directory(workDir); pb2.redirectErrorStream(true)
-                    val env2 = pb2.environment()
-                    env2["HOME"] = workDir.absolutePath
-                    env2["TMPDIR"] = app.cacheDir.absolutePath
-                    env2["TZ"] = TimeZone.getDefault().id
-                    env2["MAGPIE_WEB_KEY"] = s.webKey
-                    launchedWebKey = s.webKey
-                    if (s.gatewayKey.isNotBlank()) env2["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
-                    env2["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
                     val bun = File(nativeDir, "libmagpiebun.so")
                     // 与 start() 顶部同口径兜底：轻量包无 bun 时关闭插件宿主（幂等，已有文件不覆盖）
                     if (!bun.exists()) ensurePluginsDisabled()
-                    if (bun.exists()) env2["MAGPIE_BUN"] = bun.absolutePath
-                    env2["DISABLE_AUTOUPDATER"] = "1"
+                    val pb2 = ProcessBuilder(listOf(bin2.absolutePath) + args).apply {
+                        directory(workDir); redirectErrorStream(true)
+                    }
+                    applyEnv(pb2.environment(), s, bindHost, bun, logBun = false)
                     val p2 = pb2.start()
-                    process = p2
-                    startAt = System.currentTimeMillis()
-                    _status.value = GatewayStatus(running = true, pid = pidOf(p2),
-                        panelPort = s.panelPort, gatewayPort = s.gatewayPort, uptimeMs = 0)
-                    readerJob?.cancel()
-                    readerJob = scope.launch { pumpOutput(p2) }
-                    scope.launch { watchExit(p2) }
+                    onProcessStarted(p2, s, bindHost, logBanner = false)
                     LogBus.emit("[app] 已回退启动 pid=${pidOf(p2)}")
                     return true
                 } catch (e2: Exception) {
@@ -265,6 +211,74 @@ class GatewayManager private constructor(private val app: Context) {
             }
             false
         }
+    }
+
+    /** 组装启动 ProcessBuilder：直接 exec（带 x 位）或退回 linker64。 */
+    private fun buildProcess(
+        bin: File,
+        args: List<String>,
+        s: Settings.Snapshot,
+        bindHost: String,
+        useStaged: Boolean,
+        logBun: Boolean,
+    ): ProcessBuilder {
+        if (useStaged) runCatching { bin.setExecutable(true, false) }
+        val pb = if (bin.canExecute()) {
+            ProcessBuilder(listOf(bin.absolutePath) + args)
+        } else {
+            ProcessBuilder(listOf("/system/bin/linker64", bin.absolutePath) + args)
+        }
+        pb.directory(workDir)
+        pb.redirectErrorStream(true)
+        val bun = File(app.applicationInfo.nativeLibraryDir, "libmagpiebun.so")
+        applyEnv(pb.environment(), s, bindHost, bun, logBun)
+        return pb
+    }
+
+    /** 网关子进程环境变量（两处启动路径共用，避免漂移）。 */
+    private fun applyEnv(
+        env: MutableMap<String, String>,
+        s: Settings.Snapshot,
+        bindHost: String,
+        bun: File,
+        logBun: Boolean,
+    ) {
+        env["HOME"] = workDir.absolutePath
+        env["TMPDIR"] = app.cacheDir.absolutePath
+        env["TZ"] = TimeZone.getDefault().id
+        env["MAGPIE_WEB_KEY"] = s.webKey
+        launchedWebKey = s.webKey
+        // magpie 只认 caller-keys.json 里由面板创建的密钥；只在用户显式填过 key 时透传。
+        if (s.gatewayKey.isNotBlank()) env["MAGPIE_GATEWAY_KEY"] = s.gatewayKey
+        env["MAGPIE_ADDR"] = "$bindHost:${s.gatewayPort}"
+        // Android 10+ 禁止执行 app 数据目录里的文件（noexec），而 nativeLibraryDir 可执行；
+        // 把 bun 作为 libmagpiebun.so 一起打包并指给 MAGPIE_BUN。
+        if (bun.exists()) {
+            env["MAGPIE_BUN"] = bun.absolutePath
+            if (logBun) LogBus.emit("[app] 插件运行时 bun = ${bun.absolutePath}")
+        }
+        env["DISABLE_AUTOUPDATER"] = "1"
+    }
+
+    /** 记录刚启动的进程并挂上输出读取与退出监听。 */
+    private fun onProcessStarted(
+        p: Process,
+        s: Settings.Snapshot,
+        bindHost: String,
+        logBanner: Boolean,
+    ) {
+        process = p
+        startAt = System.currentTimeMillis()
+        _status.value = GatewayStatus(
+            running = true, pid = pidOf(p),
+            panelPort = s.panelPort, gatewayPort = s.gatewayPort, uptimeMs = 0,
+        )
+        if (logBanner) {
+            LogBus.emit("[app] 网关已启动 pid=${pidOf(p)} 面板=${bindHost}:${s.panelPort} 网关=${bindHost}:${s.gatewayPort}")
+        }
+        readerJob?.cancel()
+        readerJob = scope.launch { pumpOutput(p) }
+        scope.launch { watchExit(p) }
     }
 
     private suspend fun pumpOutput(p: Process) {
@@ -278,10 +292,8 @@ class GatewayManager private constructor(private val app: Context) {
                     // 旧进程或外来实例的输出里采纳 key（安全）。
                     // 这样即使 magpie 不认 MAGPIE_WEB_KEY、每次 run 换新 key，App 也会
                     // 自动对齐到真实 key，用户不必再手动输入/粘贴新的面板 URL。
-                    val isBanner = line.contains("magpie web on") ||
-                        (line.contains("magpie web") && line.contains("http"))
-                    if (process === p && p.isAlive && isBanner && line.contains("?k=")) {
-                        webKeyInLine.find(line)?.groupValues?.getOrNull(1)?.let { k ->
+                    if (process === p && p.isAlive) {
+                        GatewayCommon.bannerWebKey(line)?.let { k ->
                             val cur = settings.state.value.webKey
                             if (k != cur && settings.adoptWebKey(k)) {
                                 launchedWebKey = k
@@ -299,12 +311,7 @@ class GatewayManager private constructor(private val app: Context) {
         if (process === p) {
             val upSec = if (startAt > 0) ((System.currentTimeMillis() - startAt) / 1000).coerceAtLeast(0) else 0
             // 把退出原因翻译成人话，便于用户/远程排查「后台挂久了就停」到底是被谁杀的。
-            val why = when (code) {
-                0 -> "正常退出"
-                137, 9 -> "被系统杀死（SIGKILL，常见于内存回收/后台冻结）"
-                143, 15 -> "收到 SIGTERM"
-                else -> "异常退出 code=$code"
-            }
+            val why = GatewayCommon.exitReason(code)
             _status.value = _status.value.copy(running = false, pid = -1, lastError = "$why（运行 ${upSec}s）")
             LogBus.emit("[app] 网关进程退出：$why（code=$code，运行 ${upSec}s），交由看门狗恢复")
             // 通知前台服务立刻安排恢复（服务已销毁/用户主动停止时实现方会自行忽略）。
@@ -389,13 +396,8 @@ class GatewayManager private constructor(private val app: Context) {
     }
 
     /** 探测面板端口是否已接受连接（真·健康检查）。 */
-    fun probePanel(timeoutMs: Int = 1200): Boolean {
-        val port = settings.state.value.panelPort
-        return try {
-            Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), timeoutMs) }
-            true
-        } catch (_: Exception) { false }
-    }
+    fun probePanel(timeoutMs: Int = 1200): Boolean =
+        probePort(settings.state.value.panelPort, timeoutMs)
 
     /**
      * 端口有人监听，但监听者是否认我们保存的面板 key？
@@ -441,13 +443,13 @@ class GatewayManager private constructor(private val app: Context) {
         }
     }
 
-    fun probeGateway(timeoutMs: Int = 1200): Boolean {
-        val port = settings.state.value.gatewayPort
-        return try {
-            Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), timeoutMs) }
-            true
-        } catch (_: Exception) { false }
-    }
+    fun probeGateway(timeoutMs: Int = 1200): Boolean =
+        probePort(settings.state.value.gatewayPort, timeoutMs)
+
+    private fun probePort(port: Int, timeoutMs: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), timeoutMs) }
+        true
+    } catch (_: Exception) { false }
 
     fun refreshUptime() {
         if (isProcessAlive() && startAt > 0) {
@@ -477,16 +479,11 @@ class GatewayManager private constructor(private val app: Context) {
     fun gatewayLogFile(): File = File(workDir, "gateway.log")
 
     /** 扫描 /proc，找出所有「本 App 路径的 libmagpie」进程 pid（含脱离 App 的网关）。 */
-    fun gatewayPids(): List<Int> = try {
-        val nd = File(app.applicationInfo.nativeLibraryDir, "libmagpie.so").absolutePath
-        val myPid = android.os.Process.myPid()
-        File("/proc").listFiles()?.mapNotNull { d ->
-            val pid = d.name.toIntOrNull() ?: return@mapNotNull null
-            if (pid == myPid) return@mapNotNull null
-            val cmd = runCatching { File(d, "cmdline").readBytes().toString(Charsets.UTF_8).trim('\u0000', ' ') }.getOrNull() ?: return@mapNotNull null
-            if (cmd.contains("libmagpie.so") && (cmd.contains(nd) || cmd.contains(app.filesDir.absolutePath))) pid else null
-        }.orEmpty()
-    } catch (_: Exception) { emptyList() }
+    fun gatewayPids(): List<Int> = GatewayCommon.gatewayPids(
+        nativeDir = File(app.applicationInfo.nativeLibraryDir, "libmagpie.so").absolutePath,
+        filesDir = app.filesDir.absolutePath,
+        myPid = android.os.Process.myPid(),
+    )
 
     private fun killGatewayPids() {
         gatewayPids().forEach { pid ->
@@ -504,7 +501,7 @@ class GatewayManager private constructor(private val app: Context) {
                 try {
                     if (c.responseCode in 200..299) {
                         val body = c.inputStream.bufferedReader().use { it.readText() }
-                        Regex("\"version\"[ ]*:[ ]*\"([^\"]+)\"").find(body)?.groupValues?.getOrNull(1)
+                        GatewayCommon.versionFromBody(body)
                     } else null
                 } finally { c.disconnect() }
             }
@@ -524,19 +521,10 @@ class GatewayManager private constructor(private val app: Context) {
      * 用途：升级换二进制前清端口；只动我们自己的路径，绝不碰外部 magpie。
      */
     fun killOrphanGateways() {
-        try {
-            val nd = File(app.applicationInfo.nativeLibraryDir, "libmagpie.so").absolutePath
-            val myPid = android.os.Process.myPid()
-            File("/proc").listFiles()?.forEach { d ->
-                val pid = d.name.toIntOrNull() ?: return@forEach
-                if (pid == myPid) return@forEach
-                val cmd = runCatching { File(d, "cmdline").readBytes().toString(Charsets.UTF_8).trim('\u0000', ' ') }.getOrNull() ?: return@forEach
-                if (cmd.contains("libmagpie.so") && (cmd.contains(nd) || cmd.contains(app.filesDir.absolutePath))) {
-                    runCatching { android.os.Process.killProcess(pid) }
-                    LogBus.emit("[app] 已清理残留网关进程 pid=$pid（升级前换二进制）")
-                }
-            }
-        } catch (_: Exception) { }
+        gatewayPids().forEach { pid ->
+            runCatching { android.os.Process.killProcess(pid) }
+            LogBus.emit("[app] 已清理残留网关进程 pid=$pid（升级前换二进制）")
+        }
     }
 
     companion object {

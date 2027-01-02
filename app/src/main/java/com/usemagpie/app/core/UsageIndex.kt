@@ -169,6 +169,14 @@ object UsageIndex {
         val today = LocalDate.now(zone)
         val from = today.minusDays((days - 1).toLong())
 
+        // 常驻进程里 daily 每天多一个 DayAgg（含当天全部 provider/model 聚合），不清理会无限涨：
+        // 超过 MAX_KEEP_DAYS 天就丢最老的（UI 最大只查 30 天，400 天留足余量）。
+        if (daily.size > MAX_KEEP_DAYS) {
+            val cutoff = today.minusDays(MAX_KEEP_DAYS.toLong())
+            val it = daily.keys.iterator()
+            while (it.hasNext()) { if (it.next().isBefore(cutoff)) it.remove() }
+        }
+
         var inTok = 0L; var outTok = 0L; var ok = 0L; var fail = 0L
         val provMap = LinkedHashMap<String, LongArray>()
         val modelMap = LinkedHashMap<String, LongArray>()
@@ -218,4 +226,5 @@ object UsageIndex {
     }
 
     private const val MAX_CHUNK_BYTES = 4L * 1024 * 1024
+    private const val MAX_KEEP_DAYS = 400
 }

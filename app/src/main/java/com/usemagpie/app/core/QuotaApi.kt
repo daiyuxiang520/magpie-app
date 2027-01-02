@@ -1,6 +1,8 @@
 package com.usemagpie.app.core
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -128,32 +130,37 @@ object QuotaApi {
      * 接口 404（旧版 magpie）→ 失败类型为 [QuotaUnavailable]，页面给友好空态；
      * 其它错误原样返回。单条 JSON 解析失败只丢该条，不整体失败。
      */
-    suspend fun fetch(ctx: Context, asked: Boolean): Result<List<Quota>> = runCatching {
-        val path = if (asked) "/api/usage/quotas?asked=1" else "/api/usage/quotas"
-        // 用带 code 的接口精确判定 404；不再靠 body 字符串 contains("404")
-        val (code, body) = PanelApi.getJsonWithCode(ctx, path).getOrElse { throw it }
-        when {
-            code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
-            code == 404 -> throw QuotaUnavailable("当前 magpie 版本没有额度接口")
-            code !in 200..299 -> throw IllegalStateException(
-                body.lineSequence().firstOrNull()?.take(160)?.takeIf { it.isNotBlank() }
-                    ?: "面板返回 HTTP $code",
-            )
-            body.isBlank() -> emptyList<Quota>()
-            else -> {
-                val root = json.parseToJsonElement(body)
-                val arr = root as? JsonArray
-                    ?: throw IllegalStateException("额度接口返回了非数组（可能是旧版 magpie）")
-                val out = ArrayList<Quota>(arr.size)
-                for (el in arr) {
-                    runCatching { json.decodeFromString(Quota.serializer(), el.toString()) }
-                        .getOrNull()
-                        ?.let { out.add(it) }
+    suspend fun fetch(ctx: Context, asked: Boolean): Result<List<Quota>> =
+        withContext(Dispatchers.IO) {
+            // withContext(IO)：整个 fetch（含 JSON 解析）都挪到 IO 线程，不在 Main 上解析响应
+            runCatching {
+                val path = if (asked) "/api/usage/quotas?asked=1" else "/api/usage/quotas"
+                // 用带 code 的接口精确判定 404；不再靠 body 字符串 contains("404")
+                val (code, body) = PanelApi.getJsonWithCode(ctx, path).getOrElse { throw it }
+                when {
+                    code == 401 -> throw IllegalStateException("面板 key 不对（401）。设置里重置面板 key 后要重启网关。")
+                    code == 404 -> throw QuotaUnavailable("当前 magpie 版本没有额度接口")
+                    code !in 200..299 -> throw IllegalStateException(
+                        body.lineSequence().firstOrNull()?.take(160)?.takeIf { it.isNotBlank() }
+                            ?: "面板返回 HTTP $code",
+                    )
+                    body.isBlank() -> emptyList<Quota>()
+                    else -> {
+                        val root = json.parseToJsonElement(body)
+                        val arr = root as? JsonArray
+                            ?: throw IllegalStateException("额度接口返回了非数组（可能是旧版 magpie）")
+                        val out = ArrayList<Quota>(arr.size)
+                        for (el in arr) {
+                            // decodeFromJsonElement 直接解 JsonElement，省掉 el.toString() 的整段序列化+再解析
+                            runCatching { json.decodeFromJsonElement(Quota.serializer(), el) }
+                                .getOrNull()
+                                ?.let { out.add(it) }
+                        }
+                        out
+                    }
                 }
-                out
             }
         }
-    }
 
     /** RFC3339 → Instant，解析失败返回 null（绝不抛）。 */
     fun parseInstant(s: String?): java.time.Instant? {

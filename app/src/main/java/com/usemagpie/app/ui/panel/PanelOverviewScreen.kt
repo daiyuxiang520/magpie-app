@@ -62,6 +62,9 @@ fun PanelOverviewScreen(nav: NavController) {
     val scope = rememberCoroutineScope()
     // 页面生命周期：用于「可见才轮询」（见下方 LaunchedEffect）
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // 复用同一个 RequestStats 实例：它内部记着已读到的 offset（增量读）。
+    // 原先每次 30s 都 new 一个 RequestStats → offset 归零，每轮从文件尾部重读+重解析。
+    val stats = remember { RequestStats(nav.context) }
 
     suspend fun load() {
         loading = true
@@ -74,7 +77,7 @@ fun PanelOverviewScreen(nav: NavController) {
 
     suspend fun loadLocal() {
         // 三个都是文件级读取，串行足够快（增量 + tail）
-        today = runCatching { RequestStats(nav.context).read() }.getOrNull()
+        today = runCatching { stats.read() }.getOrNull()
         recent = PanelApi.recentRequests(nav.context)
         active = PanelApi.activeClients(nav.context)
     }
@@ -92,7 +95,7 @@ fun PanelOverviewScreen(nav: NavController) {
                 // 只有数据真的变了才写 state，避免每次定时刷新都触发一次整页重组。
                 // （State/RecentReq/ActiveClient/Snapshot 都是 data class，可用等值比较）
                 PanelApi.fetchState(nav.context).onSuccess { fresh -> if (fresh != state) state = fresh }
-                runCatching { RequestStats(nav.context).read() }.getOrNull()?.let { t ->
+                runCatching { stats.read() }.getOrNull()?.let { t ->
                     if (t != today) today = t
                 }
                 val r = PanelApi.recentRequests(nav.context)

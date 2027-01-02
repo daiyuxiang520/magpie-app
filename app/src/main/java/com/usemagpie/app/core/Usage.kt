@@ -63,51 +63,51 @@ object Usage {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private fun allRows(context: Context): List<Row> {
-        val f = GatewayManager.get(context).usageFile()
-        if (!f.exists()) return emptyList()
-        val out = ArrayList<Row>(1024)
-        f.bufferedReader().useLines { seq ->
-            seq.forEach { line ->
-                if (line.isBlank()) return@forEach
-                try { out.add(json.decodeFromString<Row>(line)) } catch (_: Exception) {}
-            }
-        }
-        return out
-    }
-
     fun summarize(context: Context, days: Int): Summary {
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
         val from = today.minusDays((days - 1).toLong())
-        val rows = allRows(context).filter {
-            try {
-                val d = Instant.parse(it.t).atZone(zone).toLocalDate()
-                !d.isBefore(from) && !d.isAfter(today)
-            } catch (_: Exception) { false }
-        }
+        var total = 0L
         var inTok = 0L; var outTok = 0L; var ok = 0L; var fail = 0L
         val provMap = LinkedHashMap<String, LongArray>() // req,in,out,fail
         val modelMap = LinkedHashMap<String, LongArray>() // req,in,out
-        val dayMap = LinkedHashMap<String, LongArray>() // req,ok,fail,in,out
+        val dayMap = LinkedHashMap<LocalDate, LongArray>() // req,ok,fail,in,out
         val dayFmt = DateTimeFormatter.ofPattern("MM-dd")
 
-        for (r in rows) {
-            val isOk = r.status in 200..299
-            if (isOk) ok++ else fail++
-            inTok += r.inTok; outTok += r.outTok
-            val pv = provMap.getOrPut(r.provider.ifBlank { "?" }) { LongArray(4) }
-            pv[0]++; pv[1] += r.inTok; pv[2] += r.outTok; if (!isOk) pv[3]++
-            val mk = r.model.ifBlank { if (r.kind.isNotBlank()) "(${r.kind})" else "?" }
-            val mv = modelMap.getOrPut(mk) { LongArray(3) }
-            mv[0]++; mv[1] += r.inTok; mv[2] += r.outTok
+        // 单遍流式：原来 allRows() 先把整份文件 decode 成 List<Row> 再 filter（内存 O(全文件)），
+        // 而且每行要 Instant.parse 两次（filter 一次、按天聚合再解析一次）。
+        // 现在边读边判窗口，同一次解析出的 LocalDate 直接当按天聚合的 key → 内存 O(窗口天数)、解析减半。
+        val f = GatewayManager.get(context).usageFile()
+        if (f.exists()) {
             try {
-                val d = Instant.parse(r.t).atZone(zone).toLocalDate().format(dayFmt)
-                val dv = dayMap.getOrPut(d) { LongArray(5) }
-                dv[0]++
-                if (isOk) dv[1]++ else dv[2]++
-                dv[3] += r.inTok; dv[4] += r.outTok
-            } catch (_: Exception) {}
+                f.bufferedReader().useLines { seq ->
+                    for (line in seq) {
+                        if (line.isBlank()) continue
+                        val r = try {
+                            json.decodeFromString<Row>(line)
+                        } catch (_: Exception) { continue }
+                        val d = try {
+                            Instant.parse(r.t).atZone(zone).toLocalDate()
+                        } catch (_: Exception) { continue }
+                        if (d.isBefore(from) || d.isAfter(today)) continue
+                        total++
+                        val isOk = r.status in 200..299
+                        if (isOk) ok++ else fail++
+                        inTok += r.inTok; outTok += r.outTok
+                        val pv = provMap.getOrPut(r.provider.ifBlank { "?" }) { LongArray(4) }
+                        pv[0]++; pv[1] += r.inTok; pv[2] += r.outTok; if (!isOk) pv[3]++
+                        val mk = r.model.ifBlank { if (r.kind.isNotBlank()) "(${r.kind})" else "?" }
+                        val mv = modelMap.getOrPut(mk) { LongArray(3) }
+                        mv[0]++; mv[1] += r.inTok; mv[2] += r.outTok
+                        val dv = dayMap.getOrPut(d) { LongArray(5) }
+                        dv[0]++
+                        if (isOk) dv[1]++ else dv[2]++
+                        dv[3] += r.inTok; dv[4] += r.outTok
+                    }
+                }
+            } catch (_: Exception) {
+                // 读失败：用已聚合到的部分，不让统计整块失败
+            }
         }
 
         val byProvider = provMap.entries.sortedByDescending { it.value[0] }
@@ -120,7 +120,7 @@ object Usage {
         var d = from
         while (!d.isAfter(today)) {
             val key = d.format(dayFmt)
-            val dv = dayMap[key]
+            val dv = dayMap[d]
             val req = dv?.get(0) ?: 0L
             byDay.add(key to req)
             byDayDetail.add(
@@ -137,7 +137,7 @@ object Usage {
         }
 
         return Summary(
-            from, today, rows.size.toLong(), ok, fail, inTok, outTok,
+            from, today, total, ok, fail, inTok, outTok,
             byProvider, byModel, byDay, byDayDetail,
         )
     }
