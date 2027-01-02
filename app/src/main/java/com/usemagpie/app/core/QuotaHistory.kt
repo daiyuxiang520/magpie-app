@@ -45,6 +45,11 @@ object QuotaHistory {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    // seriesAll 的单槽缓存：额度页每次加载都会调 seriesAll，文件没变就不必重读重分组。
+    // key 含 今天+days+文件长度+mtime，跨天/文件变化自然失效；record 写完也会清 sig。
+    private var seriesCacheSig: String? = null
+    private var seriesCache: Map<String, List<Pair<String, Double>>> = emptyMap()
+
     private fun file(ctx: Context): File = File(ctx.applicationContext.filesDir, FILE_NAME)
 
     /**
@@ -71,6 +76,7 @@ object QuotaHistory {
             val f = file(ctx)
             f.appendText(sb.toString())
             trimIfNeeded(f)
+            seriesCacheSig = null   // 文件变了：seriesAll 的缓存失效
         } catch (_: Exception) {
             // 历史只是锦上添花，写失败绝不影响主流程
         }
@@ -91,8 +97,15 @@ object QuotaHistory {
      */
     @Synchronized
     fun seriesAll(ctx: Context, days: Int = 7): Map<String, List<Pair<String, Double>>> {
+        val f = file(ctx)
+        val sig = "${LocalDate.now().toEpochDay()}|$days|${f.length()}|${f.lastModified()}"
+        if (seriesCacheSig == sig) return seriesCache
         val points = readAll(ctx)
-        if (points.isEmpty()) return emptyMap()
+        if (points.isEmpty()) {
+            seriesCacheSig = sig
+            seriesCache = emptyMap()
+            return emptyMap()
+        }
         val from = LocalDate.now().minusDays((days - 1).toLong()).toString()
         // key -> (日期 -> 当天该账号最紧张的剩余)
         val byAcct = LinkedHashMap<String, LinkedHashMap<String, Double>>()
@@ -103,9 +116,12 @@ object QuotaHistory {
             val cur = days2[p.d]
             if (cur == null || p.r < cur) days2[p.d] = p.r
         }
-        return byAcct.mapValues { (_, m) ->
+        val result = byAcct.mapValues { (_, m) ->
             m.entries.sortedBy { it.key }.map { it.key to it.value }
         }
+        seriesCacheSig = sig
+        seriesCache = result
+        return result
     }
 
     /** 账号指纹：本地只存哈希，不落明文邮箱/账号名。 */
@@ -134,7 +150,7 @@ object QuotaHistory {
             f.bufferedReader().useLines { seq ->
                 seq.forEach { line ->
                     if (line.isBlank()) return@forEach
-                    val p = runCatching { json.decodeFromString(Point.serializer(), line) }.getOrNull() ?: return@forEach
+                    val p = try { json.decodeFromString(Point.serializer(), line) } catch (_: Exception) { return@forEach }
                     if (p.d.isBlank()) return@forEach
                     latest["${p.d}|${p.p}|${p.u}|${p.w}"] = p
                 }
@@ -148,6 +164,8 @@ object QuotaHistory {
     /** 超过上限时重写成最近 [KEEP_LINES] 行（先写 tmp 再 rename，避免写一半丢档）。 */
     private fun trimIfNeeded(f: File) {
         try {
+            // 快速门槛：一条 Point 至少 ~40B，文件很小（< MAX_LINES×24B）时不必 readLines 全文数行
+            if (f.length() < MAX_LINES * 24L) return
             val lines = f.readLines()
             if (lines.size <= MAX_LINES) return
             val keep = lines.takeLast(KEEP_LINES)

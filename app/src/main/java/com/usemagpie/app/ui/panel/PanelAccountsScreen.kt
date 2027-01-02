@@ -107,6 +107,8 @@ fun PanelAccountsScreen(nav: NavController) {
                 noEndpoint = false
                 // 额度历史趋势：一次读全文件并按账号分好组（别按账号各读一遍，O(账号数) 次全量读）
                 trends = withContext(Dispatchers.IO) { QuotaHistory.seriesAll(nav.context) }
+                // 刷新成功给一句反馈（否则手动刷新完用户不知道有没有生效）
+                if (asked) scope.launch { snackbar.showSnackbar("已刷新 · ${it.size} 个账号") }
             }
             .onFailure { e ->
                 when {
@@ -188,8 +190,18 @@ fun PanelAccountsScreen(nav: NavController) {
                 else -> {
                     val list = quotas.orEmpty()
                     when {
-                        noEndpoint -> EmptyState(stringResource(R.string.panel_accounts_no_endpoint_title), stringResource(R.string.panel_accounts_no_endpoint_desc))
-                        list.isEmpty() -> EmptyState(stringResource(R.string.panel_accounts_empty_title), stringResource(R.string.panel_accounts_empty_desc))
+                        noEndpoint -> EmptyState(
+                            stringResource(R.string.panel_accounts_no_endpoint_title),
+                            stringResource(R.string.panel_accounts_no_endpoint_desc),
+                            actionLabel = "重试",
+                            onAction = { scope.launch { load(asked = true) } },
+                        )
+                        list.isEmpty() -> EmptyState(
+                            stringResource(R.string.panel_accounts_empty_title),
+                            stringResource(R.string.panel_accounts_empty_desc),
+                            actionLabel = "重试",
+                            onAction = { scope.launch { load(asked = true) } },
+                        )
                         else -> {
                             // 渲染项：一个 provider 的若干 key（合并成一张卡）/ 若干「同文案读取失败」聚合卡
                             data class Row(
@@ -251,9 +263,15 @@ fun PanelAccountsScreen(nav: NavController) {
                             if (!lightHintDismissed && !hasBunRuntime(ctx)) {
                                 LightPackageHint(ctx) { lightHintDismissed = true }
                             }
-                            FilterChipsRow(selected = filter, onSelect = { filter = it })
+                            FilterChipsRow(
+                                selected = filter,
+                                onSelect = { filter = it },
+                                total = total,
+                                counts = counts,
+                                onReset = { filter = 0 },
+                            )
                             if (rows.isEmpty()) {
-                                FilterEmpty(Modifier.weight(1f))
+                                FilterEmpty(Modifier.weight(1f)) { filter = 0 }
                             } else {
                                 LazyColumn(
                                     Modifier.weight(1f).fillMaxWidth(),
@@ -312,7 +330,12 @@ internal fun ErrorState(message: String, onRetry: () -> Unit) {
 }
 
 @Composable
-internal fun EmptyState(title: String, desc: String) {
+internal fun EmptyState(
+    title: String,
+    desc: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -326,29 +349,53 @@ internal fun EmptyState(title: String, desc: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        // 空态也要能动手：给一个可点的下一步（如「重试」）
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(12.dp))
+            Button(onClick = onAction) { Text(actionLabel) }
+        }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FilterChipsRow(selected: Int, onSelect: (Int) -> Unit) {
+internal fun FilterChipsRow(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    total: Int = 0,
+    counts: Counts? = null,
+    onReset: () -> Unit = {},
+) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         val labels = listOf(stringResource(R.string.panel_filter_all), stringResource(R.string.panel_filter_near_limit), stringResource(R.string.panel_filter_error))
+        // 把每档数量直接写在 chip 上：不用点进去就知道有多少
+        val nums = counts?.let { listOf(total, it.warn, it.failed) }
         labels.forEachIndexed { i, label ->
             FilterChip(
                 selected = selected == i,
                 onClick = { onSelect(i) },
-                label = { Text(label) },
+                label = { Text(if (nums == null) label else "$label ${nums[i]}", maxLines = 1) },
             )
+        }
+        // 已筛选时给一键「重置」（恢复默认筛选=全部）
+        if (selected != 0) {
+            TextButton(
+                onClick = onReset,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                modifier = Modifier.height(32.dp),
+            ) {
+                Text("恢复默认", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
         }
     }
 }
 
 @Composable
-internal fun FilterEmpty(modifier: Modifier) {
+internal fun FilterEmpty(modifier: Modifier, onReset: () -> Unit = {}) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
             Text(stringResource(R.string.panel_filter_empty_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -358,6 +405,8 @@ internal fun FilterEmpty(modifier: Modifier) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = onReset) { Text("查看全部", style = MaterialTheme.typography.labelMedium, maxLines = 1) }
         }
     }
 }

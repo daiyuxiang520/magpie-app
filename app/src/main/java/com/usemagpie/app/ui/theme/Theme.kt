@@ -3,7 +3,9 @@ package com.usemagpie.app.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -151,19 +153,33 @@ private fun Typography.tabular(): Typography = copy(
 )
 
 /**
- * 统一的排版层级：标题统一加粗到 SemiBold/Tight，正文保持常规字重，
- * label（按钮/胶囊/副标题）统一 Medium。只调字重，不改字号，避免撑破现有布局。
- * 最后再套 [tabular] 让所有数字保持等宽。
+ * 统一形状：与 DesignTokens 的圆角刻度一一对应（M3 组件的默认圆角也一并统一）。
+ * 卡片大圆角、内嵌中圆角、控件小圆角、标签极小圆角。
+ */
+private val MagpieShapes = Shapes(
+    extraSmall = RoundedCornerShape(DesignTokens.RadiusTag),
+    small = RoundedCornerShape(DesignTokens.RadiusControl),
+    medium = RoundedCornerShape(DesignTokens.RadiusInset),
+    large = RoundedCornerShape(DesignTokens.RadiusCard),
+    extraLarge = RoundedCornerShape(DesignTokens.RadiusCard),
+)
+
+/**
+ * 统一的排版层级：字号一律取 DesignTokens 的刻度（TypeTitleLarge…TypeCaption），
+ * 字重统一标题 SemiBold、正文常规、label Medium；最后再套 [tabular] 让所有数字保持等宽。
  */
 private val MagpieTypography: Typography = Typography().let { t ->
     t.copy(
-        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.Medium),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-        labelMedium = t.labelMedium.copy(fontWeight = FontWeight.Medium),
-        labelSmall = t.labelSmall.copy(fontWeight = FontWeight.Medium),
+        headlineSmall = t.headlineSmall.copy(fontSize = DesignTokens.TypeTitleLarge, fontWeight = FontWeight.SemiBold),
+        titleLarge = t.titleLarge.copy(fontSize = DesignTokens.TypeTitleLarge, fontWeight = FontWeight.SemiBold),
+        titleMedium = t.titleMedium.copy(fontSize = DesignTokens.TypeTitle, fontWeight = FontWeight.SemiBold),
+        titleSmall = t.titleSmall.copy(fontSize = DesignTokens.TypeBodyEmphasis, fontWeight = FontWeight.Medium),
+        bodyLarge = t.bodyLarge.copy(fontSize = DesignTokens.TypeBodyEmphasis),
+        bodyMedium = t.bodyMedium.copy(fontSize = DesignTokens.TypeBody),
+        bodySmall = t.bodySmall.copy(fontSize = DesignTokens.TypeBodySmall),
+        labelLarge = t.labelLarge.copy(fontSize = DesignTokens.TypeLabel, fontWeight = FontWeight.SemiBold),
+        labelMedium = t.labelMedium.copy(fontSize = DesignTokens.TypeLabel, fontWeight = FontWeight.Medium),
+        labelSmall = t.labelSmall.copy(fontSize = DesignTokens.TypeCaption, fontWeight = FontWeight.Medium),
     )
 }.tabular()
 
@@ -196,6 +212,7 @@ fun MagpieTheme(
         MaterialTheme(
             colorScheme = colors,
             typography = MagpieTypography,
+            shapes = MagpieShapes,
             content = content,
         )
     }

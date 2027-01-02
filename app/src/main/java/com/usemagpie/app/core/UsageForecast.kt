@@ -3,6 +3,7 @@ package com.usemagpie.app.core
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -74,6 +75,12 @@ object UsageForecast {
     private val LABEL_FMT = DateTimeFormatter.ofPattern("MM-dd")
     private val PLAIN_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
+    // 单槽缓存：同一份 usage.jsonl（路径+长度+mtime）在同一天里重复进预测页时，不用重复全量扫。
+    // 有界：只留 1 份 dayAgg（最多 31 个 day slot），文件一变（sig 变）自然失效。
+    private val cacheLock = Any()
+    private var cacheSig: String? = null
+    private var cacheDayAgg: HashMap<LocalDate, LongArray>? = null
+
     /**
      * 计算用量预测。默认用当前系统时钟；测试可传入 [nowMillis] 固定「现在」。
      * 同步阻塞（会读文件），调用方应放在 Dispatchers.IO。
@@ -87,31 +94,14 @@ object UsageForecast {
         val from7 = today.minusDays((CHART_DAYS - 1).toLong())   // 7 天窗口起点（含）
 
         // 按天聚合：key=日期，value=[req, ok]。窗口内存活条目 <= 31 个。
-        val dayAgg = HashMap<LocalDate, LongArray>(64)
-
+        // 单槽缓存命中时直接复用；否则扫一遍并缓存（sig = 路径+长度+mtime+今天，文件变即失效）。
         val f = GatewayManager.get(ctx).usageFile()
-        if (f.exists()) {
-            try {
-                f.bufferedReader().useLines { seq ->
-                    for (line in seq) {
-                        if (line.isBlank()) continue
-                        val row = try {
-                            json.decodeFromString<Row>(line)
-                        } catch (_: Exception) {
-                            continue
-                        }
-                        val inst = parseInstant(row.t) ?: continue
-                        val d = inst.atZone(zone).toLocalDate()
-                        // 流式过滤：只统计最近 31 天窗口内的行，窗口外立即丢弃
-                        if (d.isBefore(from) || d.isAfter(today)) continue
-                        val arr = dayAgg.getOrPut(d) { LongArray(2) }
-                        arr[0]++
-                        if (row.status in 200..299) arr[1]++
-                    }
-                }
-            } catch (_: Exception) {
-                // 读失败：用已聚合到的部分继续，不让整页崩
-            }
+        val sig = if (f.exists()) "${f.absolutePath}|${f.length()}|${f.lastModified()}|$today" else ""
+        val cached: HashMap<LocalDate, LongArray>? = if (sig.isNotEmpty()) {
+            synchronized(cacheLock) { if (cacheSig == sig) cacheDayAgg else null }
+        } else null
+        val dayAgg: HashMap<LocalDate, LongArray> = cached ?: scanDayAgg(f, zone, from, today).also { fresh ->
+            if (sig.isNotEmpty()) synchronized(cacheLock) { cacheSig = sig; cacheDayAgg = fresh }
         }
 
         val todayArr = dayAgg[today]
@@ -190,14 +180,42 @@ object UsageForecast {
         )
     }
 
+    /** 扫一遍 usage.jsonl 的最近 31 天窗口，按天累加 [req, ok]；结果可被单槽缓存复用。 */
+    private fun scanDayAgg(f: File, zone: ZoneId, from: LocalDate, today: LocalDate): HashMap<LocalDate, LongArray> {
+        val dayAgg = HashMap<LocalDate, LongArray>(64)
+        if (!f.exists()) return dayAgg
+        try {
+            f.bufferedReader().useLines { seq ->
+                for (line in seq) {
+                    if (line.isBlank()) continue
+                    val row = try {
+                        json.decodeFromString<Row>(line)
+                    } catch (_: Exception) {
+                        continue
+                    }
+                    val inst = parseInstant(row.t) ?: continue
+                    val d = inst.atZone(zone).toLocalDate()
+                    // 流式过滤：只统计最近 31 天窗口内的行，窗口外立即丢弃
+                    if (d.isBefore(from) || d.isAfter(today)) continue
+                    val arr = dayAgg.getOrPut(d) { LongArray(2) }
+                    arr[0]++
+                    if (row.status in 200..299) arr[1]++
+                }
+            }
+        } catch (_: Exception) {
+            // 读失败：用已聚合到的部分继续，不让整页崩
+        }
+        return dayAgg
+    }
+
     /** RFC3339 / ISO8601 / 无时区写法都能吃；解析不出来返回 null（绝不抛）。 */
     private fun parseInstant(raw: String): Instant? {
         val v = raw.trim()
         if (v.isEmpty()) return null
-        runCatching { OffsetDateTime.parse(v).toInstant() }.getOrNull()?.let { return it }
-        runCatching { Instant.parse(v) }.getOrNull()?.let { return it }
-        runCatching { LocalDateTime.parse(v, PLAIN_FMT).atZone(ZoneId.systemDefault()).toInstant() }
-            .getOrNull()?.let { return it }
+        // 用 try/catch 而不是 runCatching：省掉每行最多 3 个 Result 对象的分配（逐行热路径）
+        try { return OffsetDateTime.parse(v).toInstant() } catch (_: Exception) {}
+        try { return Instant.parse(v) } catch (_: Exception) {}
+        try { return LocalDateTime.parse(v, PLAIN_FMT).atZone(ZoneId.systemDefault()).toInstant() } catch (_: Exception) {}
         return null
     }
 }

@@ -568,9 +568,12 @@ internal fun TrendLine(points: List<Pair<String, Double>>) {
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            points.first().first.let { if (it.length >= 10) it.substring(5) else it } + " " + stringResource(R.string.panel_quota_trend_to_now),
+            points.first().first.let { if (it.length >= 10) it.substring(5) else it } + " " + stringResource(R.string.panel_quota_trend_to_now) +
+                " · 最新 " + pct(points.last().second),
             style = MaterialTheme.typography.labelSmall,
             color = cs.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

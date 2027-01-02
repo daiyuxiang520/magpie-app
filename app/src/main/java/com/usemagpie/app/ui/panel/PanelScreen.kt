@@ -33,6 +33,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavController
 import com.usemagpie.app.R
 import com.usemagpie.app.core.AppStrings
@@ -98,6 +101,9 @@ fun PanelScreen(nav: NavController) {
     // 直接按位把 alpha 置 255：ARGB 高 8 位清掉再或上 0xFF000000。
     val surfaceArgb = remember(surface) { surface.toArgb() or 0xFF000000.toInt() }
 
+    // 页面生命周期：用于给 WebView 做 onPause/onResume（见下方 DisposableEffect）。
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
     /**
      * 把「一份 WebView」装成本面板需要的样子。
      * 新建与复用走同一段代码，避免两条路径行为漂移；差别只在最后要不要 loadUrl：
@@ -112,6 +118,10 @@ fun PanelScreen(nav: NavController) {
         )
         // 基础设置（JS/DOM/多窗口/硬件层/暗化/背景色等）与预热完全共用一份实现，避免两处配置漂移
         PanelWebHolder.applyBaseSettings(view, surfaceArgb)
+
+        // 复用的实例可能在上次离开面板时被 onPause() 过（见下方 DisposableEffect）：
+        // 重新挂载时先 onResume()，把页面 JS 定时器/动画续上。
+        runCatching { view.onResume() }
 
         // 原生化：只吞掉「链接/图片链接」的长按菜单，其余一律放行。
         // 关键教训：上一版无条件 `setOnLongClickListener { true }`，把 WebView
@@ -207,6 +217,21 @@ fun PanelScreen(nav: NavController) {
         }
     }
 
+    // 生命周期 ↔ WebView 的暂停/恢复：切后台（ON_PAUSE）调 WebView.onPause() 会暂停本页的
+    // JS 定时器与动画（app.js 里有 2s / 10s / 30s 多个 setInterval，切后台不该继续跑），
+    // 回前台 ON_RESUME 再 onResume() 续上。只影响定时器/动画，不丢已加载内容。
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_PAUSE -> runCatching { webViewState.value?.onPause() }
+                Lifecycle.Event.ON_RESUME -> runCatching { webViewState.value?.onResume() }
+                else -> {}
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -291,9 +316,20 @@ fun PanelScreen(nav: NavController) {
                 )
             }
 
-            // 离开面板 / 重建时只 release（摘掉但保留已渲染内容给下次复用），绝不 destroy。
+            // 离开面板 / 重建时：停掉定时器后交给池 release；本轮再补一次 destroy。
+            // 注意：第十一轮「去首页预热」后 PanelWebHolder.preload 已无调用者 → cached 恒为 null，
+            // release() 是空操作、也不会 destroy；若不在这里 destroy，离开面板后 WebView 的
+            // native 资源（渲染进程/纹理）没人释放，来回进出会累积内存泄漏。
             DisposableEffect(webGeneration) {
-                onDispose { PanelWebHolder.release() }
+                onDispose {
+                    val wv = webViewState.value
+                    // 离开页面先 onPause() 停掉本 WebView 的 JS 定时器/动画（app.js 有
+                    // 2s/10s/30s 的 setInterval），再交回池里，避免它在后台空转耗电。
+                    runCatching { wv?.onPause() }
+                    PanelWebHolder.release()
+                    runCatching { wv?.destroy() }
+                    webViewState.value = null
+                }
             }
 
             // 加载期骨架屏：用灰色圆角块模拟原生页面结构，替代空白 + 细进度条
@@ -510,8 +546,13 @@ private fun PanelSkeleton() {
  * 关键事实：上游所有手机适配都写在 body.web 下（@media 418/451 与 5650 的 body.web .editor 单列等），
  * 而本 WebView 加载的 body 没有 .web 类，那些规则整段不生效 —— 所以这里不依赖 body 类，直接对 .modal/.pop 收敛。
  */
+// 注入的 CSS / JS 文本只在首次 onPageFinished 组装一次（原实现每次调用都 trimIndent +
+// JSONObject.quote 重算 ~8KB）。只在主线程（WebViewClient 回调）访问，无需同步。
+private var nativeCssCache: String? = null
+private var nativeCssJsCache: String? = null
+
 private fun injectNativeCss(view: WebView) {
-    val css = """
+    val css = nativeCssCache ?: """
         /* (1) --pop-bg 覆盖为不透明：全局禁 backdrop-filter 后，.pop(2861) 的半透明白底
            会透出下层列表 = 用户看到的「纯白空块」。保留禁模糊做性能优化，但底色改纯色，去模糊后不再露底。
            亮色 #fff / 深色 #26262b，并同时覆盖 :root 默认、data-theme 显式与系统深色三种情形。 */
@@ -576,27 +617,296 @@ private fun injectNativeCss(view: WebView) {
         /* .pop 浮层同理：菜单弹出时不再靠大阴影撑层次 */
         .pop{box-shadow:0 0 0 1px var(--line), 0 4px 14px rgba(0,0,0,.16)!important}
 
-        /* (7) 进一步降卡（性能，不改变交互语义）：
-           a) 全局把 transition 时长压到 0.01s —— 刻意不用 transition:none：
-              仍是有限时长，transitionend/transitioncancel 照常触发，依赖「过渡结束再做后续」
-              的开关/折叠/收起逻辑不受影响，只是视觉上几乎即时、更跟手。app.css 有 240 处
-              transition，多为 hover / 展开 / 高亮渐变，这是切页与悬浮时最主要的逐帧重绘来源之一。
+        /* (7) 进一步降卡（性能，不改变交互语义）—— 本轮把通配符改成精确选择器：
+           `*, *::before, *::after{transition-duration…}` 这样的通配符 + !important 同样会让浏览器
+           在每次 DOM 变动时对全部元素重算样式（和上一轮修掉的 backdrop-filter 通配符同一个坑）。
+           这里改为把 app.css 里**真正声明了 transition 的 266 个选择器**逐条列出（全量扫描 app.css
+           得到，已去掉含 `*` 的通用项）：只有这些元素需要压 transition，其余元素本来就没有 transition。
+           a) transition 时长压到 0.01s —— 刻意不用 transition:none：仍是有限时长，
+              transitionend/transitioncancel 照常触发，依赖「过渡结束再做后续」的
+              开关/折叠/收起逻辑不受影响，只是视觉上几乎即时、更跟手。
            b) 刻意【不】整体压 animation-duration：app.css 里有大量 infinite 循环动画
-              （.icon.spin / .skeleton 的 skeleton-shift / .sk-bird 的 sk-flap / .si-bar 的
-              si-sweep / .tdot 等），把它们的 duration 也压到 0.01s 会变成每秒上百圈/上百次位移，
-              skeleton-shift 还是 background-position 的「绘制型」动画，会引发持续满帧重绘 —— 反而
-              更卡更耗电、还闪。这些较重的「有限入场」动画已由 app.css 自带的
-              prefers-reduced-motion 规则（本页 matchMedia 已强制为真）降级为短淡入，无需再压。
-           c) will-change:auto!important：撤销 app.css 里 6 处常驻 will-change:transform
-              （.nav-top-hl / .nav-hl / .rail-thumb / 两处 .dragging）造成的图层膨胀。图层过多会
-              超出 WebView 纹理上限，被强制回退软件光栅化（正是「卡+闪」来源）；改回 auto 后浏览器
-              按需临时提升，不再长期占纹理，小元素的 transform 动画依旧正常。
+              （.icon.spin / .skeleton 的 skeleton-shift / .sk-bird 的 sk-flap 等），
+              压短会变成每秒上百圈/上百次位移，反而更卡；这些已由 app.css 自带的
+              prefers-reduced-motion 规则（本页 matchMedia 已强制为真）降级为短淡入。
+           c) will-change:auto 也改为只命中 app.css 里 6 处声明 will-change:transform 的选择器
+              （原通配符全量重置同样要重算全部元素样式）；撤销常驻 will-change 的图层膨胀，
+              避免超过 WebView 纹理上限被回退软件光栅化。
            d) html scroll-behavior:auto：关掉平滑滚动插值，长列表滚到底不再每帧插值重绘。 */
-        *, *::before, *::after{
+        #agents > .row .ag-handle::before,
+        #agents > .row.dragging,
+        #agents.sorting > .row,
+        #nav > button[data-plugin-page].dragging,
+        #nav.sorting > button[data-plugin-page],
+        #providers > .row .pv-handle::before,
+        #providers > .row.dragging,
+        #providers.sorting > .row,
+        #searchList .search-unit.dragging,
+        #searchList.sorting .search-unit,
+        #view-gateway .find,
+        #view-providers .after-list,
+        #view-providers .after-list.away,
+        #view-providers .pv-ggrip,
+        #view-providers .pv-ghead .fold svg,
+        #view-providers .pv-gmore,
+        #view-settings .row.pref.lan-address-row,
+        #view-usage .row-head .us-sort,
+        .acc .acap,
+        .acc .acc-more,
+        .acc .alane,
+        .acc .amodels,
+        .acc .dot.tick,
+        .acc .kf input,
+        .acc .proto,
+        .acc .proto svg,
+        .acc .text.quiet,
+        .acc :is(.aspend, .abal),
+        .acc input.rename-in,
+        .accent-pick .swatch,
+        .accts.sorting > .dragging,
+        .accts.sorting > [data-account-id],
+        .achip,
+        .achip .ic,
+        .adv-fold > summary,
+        .adv-fold > summary::after,
+        .ag-acc,
+        .ag-body,
+        .ag-fix,
+        .ag-handle,
+        .ag-handle > .ic,
+        .ag-install-head,
+        .ag-install-head .chev,
+        .ag-install-plugins,
+        .ag-link,
+        .ag-link .chev,
+        .ag-manage-button,
+        .ag-models,
+        .ag-models .chev,
+        .ag-open,
+        .ag-quiet,
+        .ag-quiet .chev,
+        .ag-show,
+        .ag-sum .chev,
+        .ag-sum .mi,
+        .ag-sum .mi-in,
+        .ag-up,
+        .agent-fold,
+        .agent-fold .agent-fold-cap,
+        .agent-fold .row,
+        .agent-fold.open,
+        .agent-fold.open .agent-fold-cap,
+        .agent-fold.open .row,
+        .agent-hid-fold,
+        .agent-hid-fold.open,
+        .agent-hid-line .chev,
+        .agent-more,
+        .agent-more .chev,
+        .am-all,
+        .am-by button,
+        .am-fold .tw svg,
+        .am-mr,
+        .am-mr .n,
+        .am-or .grip,
+        .am-order .am-or.dragging,
+        .am-order.sorting .am-or,
+        .am-ri,
+        .am-rk::before,
+        .am-seg button,
+        .auto-backup-fold .chev,
+        .badge.risk,
+        .call-chev,
+        .chip,
+        .chip .x,
+        .chips .chip,
+        .color-pop .swatch,
+        .copy,
+        .crumb > .crumb-up,
+        .cxpick,
+        .drag-slot,
+        .editor .extra-body textarea.json,
+        .editor .headers textarea.json,
+        .editor .mname .msys textarea,
+        .editor input[type="number"],
+        .editor input[type="password"],
+        .editor input[type="text"],
+        .editor input[type="url"],
+        .effort-control input[type="range"]::-webkit-slider-thumb,
+        .effort-ticks i,
+        .eslide .fill,
+        .eslide .knob,
+        .eslide.drag .fill,
+        .eslide.drag .knob,
+        .field,
+        .fold,
+        .fold svg,
+        .guide-agent,
+        .gw-keys > .acc > .grip,
+        .gw-keys.sorting > .acc,
+        .gw-keys.sorting > .acc.dragging,
+        .icon,
+        .icon.pin .pin-body,
+        .jt-fold svg,
+        .key-edit,
+        .kpi .kpi-pick,
+        .kpi small .kpi-unpriced,
+        .kpi.stale,
+        .lan-address-controls .lan-address-text,
+        .lan-address-controls .segs,
+        .lan-copy,
+        .led-chart g.ln,
+        .led-chart line.stem,
+        .led-chart rect.col,
+        .led-rail i,
+        .led-sum,
+        .led-vias,
+        .link,
+        .mask-try-in,
+        .mchip,
+        .nav-fold,
+        .nav-gl-chev,
+        .nav-gl-fold[aria-expanded="false"] > .nav-gl-chev,
+        .nav-hl,
+        .nav-hl.still,
+        .nav-morph #nav button[data-view="agents"],
+        .nav-morph #nav button[data-view="artifacts"],
+        .nav-morph #nav button[data-view="gateway"],
+        .nav-morph #nav button[data-view="groups"],
+        .nav-morph #nav button[data-view="library"],
+        .nav-morph #nav button[data-view="masking"],
+        .nav-morph #nav button[data-view="plugins"],
+        .nav-morph #nav button[data-view="providers"],
+        .nav-morph #nav button[data-view="routing"],
+        .nav-morph #nav button[data-view="sessions"],
+        .nav-morph #nav button[data-view="usage"],
+        .nav-morph #side,
+        .nav-morph #sideToggle,
+        .nav-morph .brand,
+        .nav-morph .top .actions,
+        .nav-morph .view:not([hidden]),
+        .nav-pages-list.sorting > .pm-item,
+        .nav-pages-list.sorting > .pm-item.dragging,
+        .nav-pages-menu .grip,
+        .nav-sub > button,
+        .nav-sub > button > :is(svg, .nav-s-ic),
+        .opt,
+        .panel-usage :is(.pu-tot, .pu-card),
+        .pc-field,
+        .pc-field > svg,
+        .pc-x,
+        .pm-partners .sponsor-me,
+        .pop li.fold .chev,
+        .pq-alist > .pq-arow.dragging,
+        .pq-alist.sorting > .pq-arow,
+        .pq-arow .pq-ahandle::before,
+        .pq-fix,
+        .pq-mode,
+        .pq-more,
+        .pq-opts-fold,
+        .pq-opts-fold svg,
+        .pq-pick,
+        .pq-use,
+        .prefs .val .discord,
+        .prefs .val .github,
+        .provider .chev,
+        .proxy-member .grip,
+        .proxy-members .proxy-member.dragging,
+        .proxy-members.sorting .proxy-member,
+        .proxy-segs input.proxy,
+        .proxy-segs input.proxy-credential,
+        .ptabs button,
+        .pv-glist > .row .pv-handle::before,
+        .pv-glist > .row.dragging,
+        .pv-glist.sorting > .row,
+        .quota-acct-fold,
+        .quota-acct-fold svg,
+        .quota-curve .qc-plot,
+        .quota-refresh,
+        .rail-item,
+        .rail-item .ic,
+        .rail-thumb,
+        .rail-tip,
+        .rail-tip.on,
+        .range-menu .rm-pin,
+        .row.agent.open .ag-body,
+        .row.agent.open .ag-open,
+        .row.agent.open .ag-sum .chev,
+        .row.agent:hover .ag-sum .mi,
+        .row.agent:hover .ag-sum .mi-in,
+        .row.pref .proto.pick,
+        .row.pref .proto.pick svg,
+        .row.pref .proto.pick.lan-interface,
+        .row.pref .sub .sub-more,
+        .row.pref.lan-address-row,
+        .row.provider,
+        .row.stat .us-more,
+        .row.stat.us-other .us-other-chev svg,
+        .search-key-list > .acc > .grip,
+        .search-key-list.sorting > .acc,
+        .search-key-list.sorting > .acc.dragging,
+        .search-unit > .grip,
+        .seg button,
+        .sess-card.stale .sess-shape,
+        .sess-card.stale .sess-skills,
+        .sess-card.stale .sess-tools-cols,
+        .sess-card.stale .sess-tops,
+        .sess-indexing.known .si-bar i,
+        .sess-pick svg,
+        .sess-shape .plot i,
+        .set-hint,
+        .sheet .find,
+        .sheet .sponsor-me,
+        .side-bar,
+        .side-bar > i,
+        .side-bar.drag,
+        .side-bar.on,
+        .side-toggle .st-pane,
+        .status,
+        .sub-menu svg,
+        .subscription-head .us-more,
+        .subscription-remote > .subscription-bound.dragging,
+        .subscription-remote.sorting > .subscription-bound,
+        .subscription-usage > .subscription-card.dragging,
+        .subscription-usage.sorting > .subscription-card,
+        .text,
+        .thumb,
+        .thumb.still,
+        .tile,
+        .update,
+        .update-hide,
+        .us-handle::before,
+        .us-hid .us-hidline svg,
+        .usage-cost,
+        .usage-cost .unpriced.pick,
+        .usage-range-menu svg,
+        .use,
+        .view-ends,
+        .view-ends.on,
+        .view-ends:focus-within,
+        .warm-at input.at,
+        .warm-tabs button,
+        .wincap button,
+        .window-rm,
+        :is(.nav-s, #nav button, #prefs) > :is(svg, .nav-ic, .nav-s-ic).lit,
+        :root[data-motion="reduce"] .set-hint,
+        body.panel .row.agent,
+        body.side-nav #nav .nav-gl-fold,
+        body.side-nav #nav > button[data-plugin-page]::before,
+        body.side-nav #nav.hl-on button[data-view],
+        body.side-nav #nav.hl-on button[data-view] .nav-ic,
+        body.side-nav :is(#nav button, #prefs).can-fold > .nav-fold,
+        body.web .sub-menu svg,
+        body:not(.side-nav) #addSheet > .row-head::before,
+        body:not(.side-nav) #view-settings .set-head::before,
+        html.theming,
+        input.words{
           transition-duration:0.01s!important;
           transition-delay:0s!important;
-          will-change:auto!important;
         }
+        body.side-nav #nav > .nav-top-hl:not([hidden]),
+        .nav-hl, .rail-thumb,
+        .gw-keys.sorting > .acc.dragging,
+        .nav-pages-list.sorting > .pm-item.dragging,
+        .accts.sorting > .dragging{will-change:auto!important}
         html{scroll-behavior:auto!important}
 
         /* (5) 原样保留：滚动条隐藏 + 隐藏 footer/页脚里指向 http(s) 的外链 */
@@ -607,8 +917,8 @@ private fun injectNativeCss(view: WebView) {
         [class*="powered"] a[href^="http"],[id*="powered"] a[href^="http"]{
             display:none!important
         }
-    """.trimIndent()
-    val js = buildString {
+    """.trimIndent().also { nativeCssCache = it }
+    val js = nativeCssJsCache ?: buildString {
         // 整体包进 IIFE：面板是个大 SPA，裸 var 会落到全局作用域（原来 var s 就可能撞上
         // 页面自己的变量），这里不给它留任何全局名。
         append("(function(){")
@@ -642,7 +952,7 @@ private fun injectNativeCss(view: WebView) {
         append("try{if(document.documentElement.dataset.motion!=='reduce'){")
         append("document.documentElement.dataset.motion='reduce';}}catch(e){}")
         append("})();")
-    }
+    }.also { nativeCssJsCache = it }
     view.evaluateJavascript(js, null)
 }
 

@@ -3,6 +3,11 @@ package com.usemagpie.app.ui.usage
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,10 +37,9 @@ import androidx.navigation.NavController
 import com.usemagpie.app.R
 import com.usemagpie.app.core.AppStrings
 import com.usemagpie.app.core.CompareStats
-import com.usemagpie.app.ui.theme.CardGap
+import com.usemagpie.app.ui.theme.DesignTokens
 import com.usemagpie.app.ui.theme.MagpieCard
 import com.usemagpie.app.ui.theme.MagpieStatus
-import com.usemagpie.app.ui.theme.PagePad
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -42,6 +47,10 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/* DesignTokens 只定义间距/圆角/字号/高度/动效，不含「线宽」刻度：这两档统一收在这里。 */
+private val HairlineWidth = 1.dp
+private val ProgressStrokeWidth = 2.dp
 
 /**
  * 模型 / 上游对比页（路由 compare，归在 ui/usage 包）。
@@ -157,15 +166,26 @@ fun CompareScreen(nav: NavController) {
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            DaysSwitch(days) { days = it }
-            SortSwitch(sortOrdinal) { sortOrdinal = it }
+            // 筛选区：天数 + 排序收进同一张卡，作为一整块视觉单元（圆角/内距走 DesignTokens）
+            FilterPanel(
+                days = days,
+                sortOrdinal = sortOrdinal,
+                onDays = { days = it },
+                onSort = { sortOrdinal = it },
+            )
+            Spacer(Modifier.height(DesignTokens.CardStack))
 
             when {
                 loading && groups.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        Spacer(Modifier.height(10.dp))
-                        Text(stringResource(R.string.usage_compare_loading), style = MaterialTheme.typography.bodySmall)
+                        CircularProgressIndicator(Modifier.size(DesignTokens.IconLarge), strokeWidth = ProgressStrokeWidth)
+                        Spacer(Modifier.height(DesignTokens.RowGap))
+                        Text(
+                            stringResource(R.string.usage_compare_loading),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -178,7 +198,11 @@ fun CompareScreen(nav: NavController) {
 
                 else -> {
                     val current = groups.firstOrNull { it.model == selectedModel } ?: groups.first()
-                    if (error != null) {
+                    AnimatedVisibility(
+                        visible = error != null,
+                        enter = fadeIn(tween(DesignTokens.MotionShort)),
+                        exit = fadeOut(tween(DesignTokens.MotionShort)),
+                    ) {
                         InlineErrorBar(error ?: "") { scope.launch { reload(days) } }
                     }
                     ModelChipRow(groups, current.model) { selectedModel = it }
@@ -186,8 +210,13 @@ fun CompareScreen(nav: NavController) {
                     val sortedRows = sortRows(current.rows, sort)
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = PagePad, end = PagePad, top = 4.dp, bottom = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(CardGap),
+                        contentPadding = PaddingValues(
+                            start = DesignTokens.PageSide,
+                            end = DesignTokens.PageSide,
+                            top = DesignTokens.RowGapTight,
+                            bottom = DesignTokens.CardStack + DesignTokens.CardStack,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(DesignTokens.CardStack),
                     ) {
                         item(key = "table") { ModelTable(sortedRows) }
                         item(key = "note") { FooterNote(days) }
@@ -233,15 +262,15 @@ private fun sortRows(rows: List<CompareStats.Row>, mode: SortMode): List<Compare
 @Composable
 private fun InlineErrorBar(msg: String, onRetry: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp),
+        Modifier.fillMaxWidth().padding(start = DesignTokens.PageSide, end = DesignTokens.RowGap, top = DesignTokens.RowGapTight),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             Icons.Default.ErrorOutline, null,
             tint = MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(DesignTokens.IconSmall),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(DesignTokens.RowGapTight))
         Text(
             stringResource(R.string.usage_compare_refresh_failed, msg),
             style = MaterialTheme.typography.labelSmall,
@@ -251,7 +280,37 @@ private fun InlineErrorBar(msg: String, onRetry: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         TextButton(onClick = onRetry) {
-            Text(stringResource(R.string.usage_common_retry), style = MaterialTheme.typography.labelSmall)
+            Text(
+                stringResource(R.string.usage_common_retry),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 顶部筛选卡：天数切换 + 排序切换。
+ * 独立成卡让筛选控件与下方表格形成清晰的两层，留白统一走 DesignTokens。
+ */
+@Composable
+private fun FilterPanel(
+    days: Int,
+    sortOrdinal: Int,
+    onDays: (Int) -> Unit,
+    onSort: (Int) -> Unit,
+) {
+    MagpieCard(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.PageSide)) {
+        Column(
+            Modifier.fillMaxWidth().padding(
+                horizontal = DesignTokens.CardInsideH,
+                vertical = DesignTokens.CardInside,
+            )
+        ) {
+            DaysSwitch(days, onDays)
+            Spacer(Modifier.height(DesignTokens.RowGap))
+            SortSwitch(sortOrdinal, onSort)
         }
     }
 }
@@ -259,20 +318,22 @@ private fun InlineErrorBar(msg: String, onRetry: () -> Unit) {
 @Composable
 private fun DaysSwitch(cur: Int, onPick: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.RowGap),
     ) {
         listOf(7 to stringResource(R.string.usage_compare_range_7d), 30 to stringResource(R.string.usage_compare_range_30d)).forEach { (d, label) ->
             val sel = cur == d
             OutlinedButton(
                 onClick = { onPick(d) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(DesignTokens.RadiusControl),
+                modifier = Modifier.weight(1f).height(DesignTokens.ControlHeightSmall),
+                contentPadding = PaddingValues(horizontal = DesignTokens.RowGap),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = if (sel) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     contentColor = if (sel) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                 ),
                 border = BorderStroke(
-                    1.dp,
+                    HairlineWidth,
                     if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                 ),
             ) {
@@ -280,6 +341,8 @@ private fun DaysSwitch(cur: Int, onPick: (Int) -> Unit) {
                     label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -289,10 +352,8 @@ private fun DaysSwitch(cur: Int, onPick: (Int) -> Unit) {
 @Composable
 private fun SortSwitch(cur: Int, onPick: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.RowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SortMode.values().forEachIndexed { idx, m ->
@@ -300,7 +361,7 @@ private fun SortSwitch(cur: Int, onPick: (Int) -> Unit) {
             FilterChip(
                 selected = sel,
                 onClick = { onPick(idx) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(DesignTokens.RadiusControl),
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -311,6 +372,7 @@ private fun SortSwitch(cur: Int, onPick: (Int) -> Unit) {
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
             )
@@ -327,8 +389,9 @@ private fun ModelChipRow(
     Row(
         Modifier.fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = DesignTokens.PageSide)
+            .padding(bottom = DesignTokens.RowGap),
+        horizontalArrangement = Arrangement.spacedBy(DesignTokens.RowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         groups.forEach { g ->
@@ -336,7 +399,7 @@ private fun ModelChipRow(
             FilterChip(
                 selected = sel,
                 onClick = { onPick(g.model) },
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(DesignTokens.RadiusControl),
                 // 选中态更明显：primaryContainer 底色 + primary 边框
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -345,7 +408,7 @@ private fun ModelChipRow(
                     selectedTrailingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 ),
                 border = BorderStroke(
-                    1.dp,
+                    HairlineWidth,
                     if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                 ),
                 label = {
@@ -363,6 +426,8 @@ private fun ModelChipRow(
                         style = MaterialTheme.typography.labelSmall,
                         color = if (sel) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 },
             )
@@ -373,12 +438,27 @@ private fun ModelChipRow(
 @Composable
 private fun ModelTable(rows: List<CompareStats.Row>) {
     MagpieCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            TableHeader()
+        Column(
+            Modifier.fillMaxWidth()
+                .animateContentSize(tween(DesignTokens.MotionNormal))
+                .padding(vertical = DesignTokens.RowGap),
+        ) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = DesignTokens.CardInsideH)) {
+                TableHeader()
+            }
             ThinDivider()
             rows.forEachIndexed { i, row ->
                 if (i > 0) ThinDivider()
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth()
+                        // 第一行是当前排序下的最优上游：用主色容器做一点极轻的高亮
+                        .background(
+                            if (i == 0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            else Color.Transparent
+                        )
+                        .padding(horizontal = DesignTokens.CardInsideH, vertical = DesignTokens.RowGap),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     ProviderRow(row)
                 }
             }
@@ -388,12 +468,18 @@ private fun ModelTable(rows: List<CompareStats.Row>) {
 
 @Composable
 private fun ThinDivider() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outlineVariant))
+    Box(
+        Modifier.fillMaxWidth().height(HairlineWidth)
+            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+    )
 }
 
 @Composable
 private fun TableHeader() {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = DesignTokens.RowGapTight),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         HeaderCell(stringResource(R.string.usage_compare_header_provider), 1.6f, TextAlign.Start)
         HeaderCell(stringResource(R.string.usage_compare_header_req), 0.9f, TextAlign.End)
         HeaderCell(stringResource(R.string.usage_compare_header_okrate), 1.0f, TextAlign.End)
@@ -411,6 +497,7 @@ private fun RowScope.HeaderCell(text: String, w: Float, align: TextAlign) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = align,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -438,8 +525,10 @@ private fun RowScope.CellText(text: String, w: Float, color: Color, fw: FontWeig
         style = MaterialTheme.typography.bodySmall,
         color = color,
         fontWeight = fw,
+        fontFamily = FontFamily.Monospace,
         textAlign = TextAlign.End,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
@@ -449,29 +538,38 @@ private fun FooterNote(days: Int) {
         stringResource(R.string.usage_compare_footer, days),
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
     )
 }
 
 @Composable
 private fun EmptyCompare(days: Int) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().padding(DesignTokens.CardStack + DesignTokens.CardStack),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
             Icons.Default.ErrorOutline, null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(30.dp),
+            modifier = Modifier.size(DesignTokens.IconLarge),
         )
-        Spacer(Modifier.height(10.dp))
-        Text(stringResource(R.string.usage_compare_empty_recent, days), style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(DesignTokens.RowGap))
+        Text(
+            stringResource(R.string.usage_compare_empty_recent, days),
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(DesignTokens.RowGapTight))
         Text(
             stringResource(R.string.usage_compare_empty_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -479,22 +577,36 @@ private fun EmptyCompare(days: Int) {
 @Composable
 private fun ErrorState(msg: String, onRetry: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().padding(DesignTokens.CardStack + DesignTokens.CardStack),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(30.dp))
-        Spacer(Modifier.height(10.dp))
-        Text(stringResource(R.string.usage_compare_error), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(6.dp))
+        Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(DesignTokens.IconLarge))
+        Spacer(Modifier.height(DesignTokens.RowGap))
+        Text(
+            stringResource(R.string.usage_compare_error),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(DesignTokens.RowGapTight))
         Text(
             msg,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(14.dp))
-        Button(onClick = onRetry) { Text(stringResource(R.string.usage_common_retry)) }
+        Spacer(Modifier.height(DesignTokens.CardStack))
+        Button(onClick = onRetry) {
+            Text(
+                stringResource(R.string.usage_common_retry),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
